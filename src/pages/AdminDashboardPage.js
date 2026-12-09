@@ -15,7 +15,7 @@ const fmtTime = (val) => {
   }
 };
 
-export default function AdminDashboardPage({ currentUser, onOpenAdminAuth, onNavigateTickets }) {
+export default function AdminDashboardPage({ currentUser, onOpenAdminAuth, onNavigateTickets, onNavigateChat }) {
   const isAuthenticated = authStore.isAuthenticated();
   const isAdmin = authStore.isAdmin();
 
@@ -23,6 +23,7 @@ export default function AdminDashboardPage({ currentUser, onOpenAdminAuth, onNav
   const [authOverview, setAuthOverview] = useState(null);
   const [contacts, setContacts] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [busyContactId, setBusyContactId] = useState(null);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [sendingEmail, setSendingEmail] = useState(false);
@@ -86,6 +87,46 @@ export default function AdminDashboardPage({ currentUser, onOpenAdminAuth, onNav
     }
   };
 
+  const handleAcceptContact = async (c) => {
+    setBusyContactId(c.id);
+    setError('');
+    setMessage('');
+    try {
+      const res = await authStore.authorizedFetch(`${APP_API}/contact/${c.id}/accept`, { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || data.error || 'Failed to accept inquiry.');
+      setContacts((prev) => prev.map((item) => (item.id === c.id ? { ...item, ...(data.contact || {}), status: 'ACCEPTED' } : item)));
+      setMessage(
+        data.userCreated
+          ? `Accepted ${c.name} (${c.email}): new account created and credentials emailed.`
+          : `Accepted ${c.name} (${c.email}): existing user notified without resending credentials.`
+      );
+      loadData();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusyContactId(null);
+    }
+  };
+
+  const handleRejectContact = async (c) => {
+    if (!window.confirm(`Send a polite rejection email to ${c.email} and remove this inquiry?`)) return;
+    setBusyContactId(c.id);
+    setError('');
+    setMessage('');
+    try {
+      const res = await authStore.authorizedFetch(`${APP_API}/contact/${c.id}/reject`, { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || data.error || 'Failed to reject inquiry.');
+      setContacts((prev) => prev.filter((item) => item.id !== c.id));
+      setMessage(`Removed inquiry from ${c.name} (${c.email}) and sent polite rejection email.`);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusyContactId(null);
+    }
+  };
+
   if (!isAuthenticated || !isAdmin) {
     return (
       <div className="admin-hub-page">
@@ -122,6 +163,9 @@ export default function AdminDashboardPage({ currentUser, onOpenAdminAuth, onNav
           </p>
         </div>
         <div className="admin-hub-btn-row">
+          <button type="button" className="tickets-btn secondary" onClick={onNavigateChat}>
+            Encrypted Chat
+          </button>
           <button type="button" className="tickets-btn secondary" onClick={onNavigateTickets}>
             Manage Tickets &amp; Highlights
           </button>
@@ -238,22 +282,54 @@ export default function AdminDashboardPage({ currentUser, onOpenAdminAuth, onNav
         </DataPanel>
       </div>
 
-      {/* Contact Inquiries */}
+      {/* Contact Inquiries with Add / Remove Actions */}
       <DataPanel title={`Recent Contact Inquiries (${contacts.length})`} icon="display">
         {contacts.length === 0 ? (
           <div className="hub-muted">No contact inquiries recorded yet.</div>
         ) : (
           <div className="hub-contacts-list">
-            {contacts.slice(0, 15).map((c) => (
-              <div key={c.id} className="hub-contact-card">
-                <div className="hub-contact-top">
-                  <strong>{c.subject || 'Portfolio Inquiry'}</strong>
-                  <span className="hub-muted">{fmtTime(c.createdAt)}</span>
+            {contacts.slice(0, 15).map((c) => {
+              const isAccepted = (c.status || 'PENDING').toUpperCase() === 'ACCEPTED';
+              return (
+                <div key={c.id} className="hub-contact-card">
+                  <div className="hub-contact-top">
+                    <div>
+                      <strong>{c.subject || 'Portfolio Inquiry'}</strong>{' '}
+                      <span className={`hub-role-badge ${isAccepted ? 'admin' : ''}`}>
+                        {(c.status || 'PENDING').toUpperCase()}
+                      </span>
+                    </div>
+                    <span className="hub-muted">{fmtTime(c.createdAt)}</span>
+                  </div>
+                  <div className="hub-muted">{c.name} ({c.email})</div>
+                  <p>{c.message}</p>
+                  <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end', marginTop: '8px', flexWrap: 'wrap' }}>
+                    {isAccepted && onNavigateChat && (
+                      <button type="button" className="tickets-btn secondary" onClick={onNavigateChat}>
+                        Open Encrypted Chat
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="tickets-btn admin-accent"
+                      disabled={busyContactId === c.id || isAccepted}
+                      onClick={() => handleAcceptContact(c)}
+                    >
+                      {busyContactId === c.id ? 'Processing…' : isAccepted ? 'Added / Accepted' : 'Add (Accept)'}
+                    </button>
+                    <button
+                      type="button"
+                      className="tickets-btn secondary"
+                      style={{ color: '#f87171', borderColor: 'rgba(248, 113, 113, 0.45)' }}
+                      disabled={busyContactId === c.id}
+                      onClick={() => handleRejectContact(c)}
+                    >
+                      Remove (Reject)
+                    </button>
+                  </div>
                 </div>
-                <div className="hub-muted">{c.name} ({c.email})</div>
-                <p>{c.message}</p>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </DataPanel>

@@ -20,6 +20,7 @@ export default function TicketsPage({ currentUser, onOpenAuth, onOpenAdminAuth, 
   const [statusMessage, setStatusMessage] = useState('');
   const [statusDrafts, setStatusDrafts] = useState({});
   const [highlightDrafts, setHighlightDrafts] = useState({});
+  const [versionDrafts, setVersionDrafts] = useState({});
   const [updatingId, setUpdatingId] = useState(null);
 
   useEffect(() => {
@@ -28,7 +29,7 @@ export default function TicketsPage({ currentUser, onOpenAuth, onOpenAdminAuth, 
 
   const fetchHighlighted = useCallback(async () => {
     try {
-      const res = await fetch(`${APP_API}/tickets/highlighted`, {
+      const res = await fetch(`${APP_API}/tickets/highlighted?source=Go-Seek`, {
         headers: { Accept: 'application/json' },
       });
       if (res.ok) {
@@ -90,12 +91,15 @@ export default function TicketsPage({ currentUser, onOpenAuth, onOpenAdminAuth, 
 
       const drafts = {};
       const hDrafts = {};
+      const vDrafts = {};
       list.forEach((t) => {
         drafts[t.id] = t.status || 'OPEN';
         hDrafts[t.id] = t.highlightLabel || 'TOP_ISSUE';
+        vDrafts[t.id] = t.resolvedVersion || '';
       });
       setStatusDrafts(drafts);
       setHighlightDrafts(hDrafts);
+      setVersionDrafts(vDrafts);
     } catch (err) {
       setError(err.message || 'Could not reach ticketing service.');
     } finally {
@@ -123,7 +127,10 @@ export default function TicketsPage({ currentUser, onOpenAuth, onOpenAdminAuth, 
       const res = await authStore.authorizedFetch(`${APP_API}/tickets/${ticketId}/status`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: nextStatus }),
+        body: JSON.stringify({
+          status: nextStatus,
+          resolvedVersion: versionDrafts[ticketId] ?? '',
+        }),
       });
 
       const updated = await res.json().catch(() => ({}));
@@ -132,7 +139,11 @@ export default function TicketsPage({ currentUser, onOpenAuth, onOpenAdminAuth, 
       }
 
       setTickets((prev) =>
-        prev.map((t) => (t.id === ticketId ? { ...t, status: updated.status } : t))
+        prev.map((t) =>
+          t.id === ticketId
+            ? { ...t, status: updated.status, resolvedVersion: updated.resolvedVersion }
+            : t
+        )
       );
       setStatusMessage(`Ticket ${updated.ticketCode || ticketId} updated to ${updated.status}.`);
       fetchHighlighted();
@@ -153,7 +164,11 @@ export default function TicketsPage({ currentUser, onOpenAuth, onOpenAdminAuth, 
       const res = await authStore.authorizedFetch(`${APP_API}/tickets/${ticket.id}/highlight`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ highlighted: nextHighlighted, highlightLabel: label }),
+        body: JSON.stringify({
+          highlighted: nextHighlighted,
+          highlightLabel: label,
+          resolvedVersion: versionDrafts[ticket.id] ?? ticket.resolvedVersion ?? '',
+        }),
       });
       const updated = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -168,6 +183,7 @@ export default function TicketsPage({ currentUser, onOpenAuth, onOpenAdminAuth, 
                 highlighted: updated.highlighted,
                 highlightLabel: updated.highlightLabel,
                 highlightedAt: updated.highlightedAt,
+                resolvedVersion: updated.resolvedVersion,
               }
             : t
         )
@@ -187,9 +203,9 @@ export default function TicketsPage({ currentUser, onOpenAuth, onOpenAdminAuth, 
 
   return (
     <div className="tickets-page">
-      {/* Publicly Visible Top Issues / Top Noted Section for ALL Users */}
+      {/* Publicly Visible Go-Seek Top Issues / Top Noted Section for ALL Users */}
       {highlightedTickets.length > 0 && (
-        <DataPanel title="Top Issues & Top Noted (Pinned by Admin)" icon="display">
+        <DataPanel title="Go-Seek — Top Issues & Top Noted (Pinned by Admin)" icon="display">
           <div className="highlighted-list">
             {highlightedTickets.map((item) => {
               const isNoted = item.highlightLabel === 'TOP_NOTED';
@@ -215,6 +231,13 @@ export default function TicketsPage({ currentUser, onOpenAuth, onOpenAdminAuth, 
                   </div>
                   <h4 className="ticket-card-title">{item.title}</h4>
                   <p className="ticket-card-desc">{item.description}</p>
+                  <div className="ticket-card-meta">
+                    {item.resolvedVersion ? (
+                      <span className="ticket-highlight-pill noted">Resolved in {item.resolvedVersion}</span>
+                    ) : (
+                      <span>Status: {item.status || 'OPEN'}</span>
+                    )}
+                  </div>
                 </article>
               );
             })}
@@ -350,6 +373,11 @@ export default function TicketsPage({ currentUser, onOpenAuth, onOpenAdminAuth, 
                             {ticket.highlightLabel === 'TOP_NOTED' ? '★ TOP NOTED' : '★ TOP ISSUE'}
                           </span>
                         )}
+                        {ticket.resolvedVersion && (
+                          <span className="ticket-highlight-pill noted">
+                            Resolved in {ticket.resolvedVersion}
+                          </span>
+                        )}
                       </div>
                       <span className={`ticket-badge-status status-${(ticket.status || 'OPEN').toLowerCase()}`}>
                         {ticket.status || 'OPEN'}
@@ -393,6 +421,17 @@ export default function TicketsPage({ currentUser, onOpenAuth, onOpenAdminAuth, 
                             {ticket.highlighted ? '★ Unhighlight' : '☆ Highlight'}
                           </button>
 
+                          <input
+                            type="text"
+                            className="tickets-filter-control"
+                            style={{ width: '115px' }}
+                            placeholder="Resolved ver"
+                            value={versionDrafts[ticket.id] ?? ticket.resolvedVersion ?? ''}
+                            onChange={(e) =>
+                              setVersionDrafts({ ...versionDrafts, [ticket.id]: e.target.value })
+                            }
+                            aria-label={`Resolved version for ${ticket.ticketCode}`}
+                          />
                           <select
                             className="tickets-filter-control"
                             value={statusDrafts[ticket.id] || ticket.status || 'OPEN'}
@@ -411,7 +450,9 @@ export default function TicketsPage({ currentUser, onOpenAuth, onOpenAdminAuth, 
                             className="tickets-btn primary"
                             disabled={
                               updatingId === ticket.id ||
-                              (statusDrafts[ticket.id] || ticket.status) === ticket.status
+                              ((statusDrafts[ticket.id] || ticket.status) === ticket.status &&
+                                (versionDrafts[ticket.id] ?? ticket.resolvedVersion ?? '') ===
+                                  (ticket.resolvedVersion ?? ''))
                             }
                             onClick={() => handleStatusUpdate(ticket.id)}
                           >

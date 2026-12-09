@@ -14,6 +14,7 @@ import DevicesPage from './pages/DevicesPage';
 import EnvironmentPage from './pages/EnvironmentPage';
 import TicketsPage from './pages/TicketsPage';
 import AdminDashboardPage from './pages/AdminDashboardPage';
+import ChatPage from './pages/ChatPage';
 import { searchParameters } from './lib/searchParameters';
 import AuthModal from './components/AuthModal';
 import TicketModal from './components/TicketModal';
@@ -32,6 +33,7 @@ const sections = [
   { id: 'connectivity', label: 'Connectivity', icon: 'wifi' },
   { id: 'devices', label: 'Devices & power', icon: 'display' },
   { id: 'tickets', label: 'Tickets', icon: 'lock' },
+  { id: 'chat', label: 'Encrypted Chat', icon: 'wifi' },
   { id: 'admin', label: 'Admin Hub', icon: 'grid' },
   { id: 'environment', label: 'Browser environment', icon: 'globe' },
 ];
@@ -265,6 +267,22 @@ function AppLayout() {
               }
             />
             <Route
+              path="/chat"
+              element={
+                <ChatPage
+                  currentUser={currentUser}
+                  onOpenAuth={() => {
+                    setAuthModalMode('login');
+                    setIsAuthOpen(true);
+                  }}
+                  onOpenAdminAuth={() => {
+                    setAuthModalMode('admin');
+                    setIsAuthOpen(true);
+                  }}
+                />
+              }
+            />
+            <Route
               path="/admin"
               element={
                 <AdminDashboardPage
@@ -274,6 +292,7 @@ function AppLayout() {
                     setIsAuthOpen(true);
                   }}
                   onNavigateTickets={() => navigate('/tickets')}
+                  onNavigateChat={() => navigate('/chat')}
                 />
               }
             />
