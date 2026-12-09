@@ -13,6 +13,7 @@ import ConnectivityPage from './pages/ConnectivityPage';
 import DevicesPage from './pages/DevicesPage';
 import EnvironmentPage from './pages/EnvironmentPage';
 import TicketsPage from './pages/TicketsPage';
+import AdminDashboardPage from './pages/AdminDashboardPage';
 import { searchParameters } from './lib/searchParameters';
 import AuthModal from './components/AuthModal';
 import TicketModal from './components/TicketModal';
@@ -31,6 +32,7 @@ const sections = [
   { id: 'connectivity', label: 'Connectivity', icon: 'wifi' },
   { id: 'devices', label: 'Devices & power', icon: 'display' },
   { id: 'tickets', label: 'Tickets', icon: 'lock' },
+  { id: 'admin', label: 'Admin Hub', icon: 'grid' },
   { id: 'environment', label: 'Browser environment', icon: 'globe' },
 ];
 
@@ -43,6 +45,7 @@ function AppLayout() {
 
   // Authentication & Ticketing State (driven by centralized authStore)
   const [isAuthOpen, setIsAuthOpen] = useState(false);
+  const [authModalMode, setAuthModalMode] = useState('login');
   const [isTicketOpen, setIsTicketOpen] = useState(false);
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [currentUser, setCurrentUser] = useState(() => authStore.getUser());
@@ -104,9 +107,27 @@ function AppLayout() {
               <button className="user-logout-btn" onClick={handleLogout} title="Log Out" aria-label="Log Out">✕</button>
             </div>
           ) : (
-            <button className="sidebar-auth-btn" onClick={() => setIsAuthOpen(true)}>
-              <Icon name="lock" size={14} /> Sign In / Register
-            </button>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', width: '100%' }}>
+              <button
+                className="sidebar-auth-btn"
+                onClick={() => {
+                  setAuthModalMode('login');
+                  setIsAuthOpen(true);
+                }}
+              >
+                <Icon name="lock" size={14} /> Sign In / Register
+              </button>
+              <button
+                className="sidebar-auth-btn"
+                style={{ borderColor: 'rgba(34, 197, 94, 0.45)', color: '#22c55e' }}
+                onClick={() => {
+                  setAuthModalMode('admin');
+                  setIsAuthOpen(true);
+                }}
+              >
+                <Icon name="lock" size={14} /> Login as Admin
+              </button>
+            </div>
           )}
         </div>
 
@@ -231,8 +252,28 @@ function AppLayout() {
               element={
                 <TicketsPage
                   currentUser={currentUser}
-                  onOpenAuth={() => setIsAuthOpen(true)}
+                  onOpenAuth={() => {
+                    setAuthModalMode('login');
+                    setIsAuthOpen(true);
+                  }}
+                  onOpenAdminAuth={() => {
+                    setAuthModalMode('admin');
+                    setIsAuthOpen(true);
+                  }}
                   onOpenTicket={() => setIsTicketOpen(true)}
+                />
+              }
+            />
+            <Route
+              path="/admin"
+              element={
+                <AdminDashboardPage
+                  currentUser={currentUser}
+                  onOpenAdminAuth={() => {
+                    setAuthModalMode('admin');
+                    setIsAuthOpen(true);
+                  }}
+                  onNavigateTickets={() => navigate('/tickets')}
                 />
               }
             />
@@ -257,8 +298,14 @@ function AppLayout() {
       {/* Auth Modal (Goal 1) */}
       <AuthModal
         isOpen={isAuthOpen}
+        initialMode={authModalMode}
         onClose={() => setIsAuthOpen(false)}
-        onAuthSuccess={(user) => setCurrentUser(user)}
+        onAuthSuccess={(user, wasAdminLogin) => {
+          setCurrentUser(user);
+          if (wasAdminLogin || user?.role === 'ADMIN') {
+            navigate('/admin');
+          }
+        }}
       />
 
       {/* Issue Ticketing Modal (Goal 7) */}

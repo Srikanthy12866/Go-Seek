@@ -5,7 +5,7 @@ import './TicketsPage.css';
 
 const APP_API = process.env.REACT_APP_APP_API || 'https://go-seek-backend.onrender.com/api';
 
-export default function TicketsPage({ currentUser, onOpenAuth, onOpenTicket }) {
+export default function TicketsPage({ currentUser, onOpenAuth, onOpenAdminAuth, onOpenTicket }) {
   const isAuthenticated = authStore.isAuthenticated();
   const isAdmin = authStore.isAdmin();
 
@@ -14,15 +14,35 @@ export default function TicketsPage({ currentUser, onOpenAuth, onOpenTicket }) {
   const [filterStatus, setFilterStatus] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [tickets, setTickets] = useState([]);
+  const [highlightedTickets, setHighlightedTickets] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [statusMessage, setStatusMessage] = useState('');
   const [statusDrafts, setStatusDrafts] = useState({});
+  const [highlightDrafts, setHighlightDrafts] = useState({});
   const [updatingId, setUpdatingId] = useState(null);
 
   useEffect(() => {
     setViewScope(isAdmin ? 'all' : 'my');
   }, [isAdmin]);
+
+  const fetchHighlighted = useCallback(async () => {
+    try {
+      const res = await fetch(`${APP_API}/tickets/highlighted`, {
+        headers: { Accept: 'application/json' },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setHighlightedTickets(Array.isArray(data) ? data : []);
+      }
+    } catch {
+      // Keep UI functional offline
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchHighlighted();
+  }, [fetchHighlighted]);
 
   const fetchTickets = useCallback(async () => {
     if (!authStore.isAuthenticated()) {
@@ -69,10 +89,13 @@ export default function TicketsPage({ currentUser, onOpenAuth, onOpenTicket }) {
       setTickets(list);
 
       const drafts = {};
+      const hDrafts = {};
       list.forEach((t) => {
         drafts[t.id] = t.status || 'OPEN';
+        hDrafts[t.id] = t.highlightLabel || 'TOP_ISSUE';
       });
       setStatusDrafts(drafts);
+      setHighlightDrafts(hDrafts);
     } catch (err) {
       setError(err.message || 'Could not reach ticketing service.');
     } finally {
@@ -112,6 +135,7 @@ export default function TicketsPage({ currentUser, onOpenAuth, onOpenTicket }) {
         prev.map((t) => (t.id === ticketId ? { ...t, status: updated.status } : t))
       );
       setStatusMessage(`Ticket ${updated.ticketCode || ticketId} updated to ${updated.status}.`);
+      fetchHighlighted();
     } catch (err) {
       setError(err.message || 'Could not update ticket status.');
     } finally {
@@ -119,8 +143,85 @@ export default function TicketsPage({ currentUser, onOpenAuth, onOpenTicket }) {
     }
   };
 
+  const handleToggleHighlight = async (ticket, nextHighlighted, labelOverride) => {
+    if (!authStore.isAdmin()) return;
+    const label = labelOverride || highlightDrafts[ticket.id] || ticket.highlightLabel || 'TOP_ISSUE';
+    setUpdatingId(ticket.id);
+    setError('');
+    setStatusMessage('');
+    try {
+      const res = await authStore.authorizedFetch(`${APP_API}/tickets/${ticket.id}/highlight`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ highlighted: nextHighlighted, highlightLabel: label }),
+      });
+      const updated = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(updated.message || updated.error || 'Failed to update ticket highlight.');
+      }
+
+      setTickets((prev) =>
+        prev.map((t) =>
+          t.id === ticket.id
+            ? {
+                ...t,
+                highlighted: updated.highlighted,
+                highlightLabel: updated.highlightLabel,
+                highlightedAt: updated.highlightedAt,
+              }
+            : t
+        )
+      );
+      setStatusMessage(
+        updated.highlighted
+          ? `Pinned ${updated.ticketCode} for all users as ${updated.highlightLabel === 'TOP_NOTED' ? 'TOP NOTED' : 'TOP ISSUE'}.`
+          : `Removed highlight from ${updated.ticketCode}.`
+      );
+      fetchHighlighted();
+    } catch (err) {
+      setError(err.message || 'Could not update ticket highlight.');
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
   return (
     <div className="tickets-page">
+      {/* Publicly Visible Top Issues / Top Noted Section for ALL Users */}
+      {highlightedTickets.length > 0 && (
+        <DataPanel title="Top Issues & Top Noted (Pinned by Admin)" icon="display">
+          <div className="highlighted-list">
+            {highlightedTickets.map((item) => {
+              const isNoted = item.highlightLabel === 'TOP_NOTED';
+              return (
+                <article
+                  key={item.id || item.ticketCode}
+                  className={`ticket-card ticket-card-highlighted ${isNoted ? 'is-noted' : 'is-issue'}`}
+                >
+                  <div className="ticket-card-top">
+                    <div className="ticket-card-badges">
+                      <span className={`ticket-highlight-pill ${isNoted ? 'noted' : 'issue'}`}>
+                        {isNoted ? '★ TOP NOTED' : '★ TOP ISSUE'}
+                      </span>
+                      <span className="ticket-badge-code">{item.ticketCode}</span>
+                      <span className="ticket-badge-source">{item.appSource || 'Go-Seek'}</span>
+                      <span className={`ticket-badge-priority priority-${(item.priority || 'MEDIUM').toLowerCase()}`}>
+                        {item.priority || 'MEDIUM'}
+                      </span>
+                    </div>
+                    <span className={`ticket-badge-status status-${(item.status || 'OPEN').toLowerCase()}`}>
+                      {item.status || 'OPEN'}
+                    </span>
+                  </div>
+                  <h4 className="ticket-card-title">{item.title}</h4>
+                  <p className="ticket-card-desc">{item.description}</p>
+                </article>
+              );
+            })}
+          </div>
+        </DataPanel>
+      )}
+
       <DataPanel
         title={isAdmin && viewScope === 'all' ? 'All Tickets (Administrator Console)' : 'My Raised Tickets'}
         icon="lock"
@@ -129,11 +230,18 @@ export default function TicketsPage({ currentUser, onOpenAuth, onOpenTicket }) {
           <div className="tickets-auth-gate">
             <h3>Sign in to view your tickets</h3>
             <p>
-              Ticket records are secured with JWT role-based access control. Sign in with your account to track tickets you raised, or sign in as Administrator to view and manage all tickets across users.
+              Ticket records are secured with JWT role-based access control. Sign in with your account to track tickets you raised, or login as Administrator to view all tickets, analytics, and highlight Top Issues.
             </p>
             <div className="tickets-gate-actions">
               <button type="button" className="tickets-btn primary" onClick={onOpenAuth}>
                 Sign In / Register
+              </button>
+              <button
+                type="button"
+                className="tickets-btn admin-accent"
+                onClick={onOpenAdminAuth || onOpenAuth}
+              >
+                Login as Admin
               </button>
               <button type="button" className="tickets-btn secondary" onClick={onOpenTicket}>
                 Report New Issue
@@ -222,7 +330,10 @@ export default function TicketsPage({ currentUser, onOpenAuth, onOpenTicket }) {
             ) : (
               <div className="tickets-list">
                 {tickets.map((ticket) => (
-                  <article key={ticket.id} className="ticket-card">
+                  <article
+                    key={ticket.id}
+                    className={`ticket-card ${ticket.highlighted ? 'ticket-card-highlighted is-issue' : ''}`}
+                  >
                     <div className="ticket-card-top">
                       <div className="ticket-card-badges">
                         <span className="ticket-badge-code">{ticket.ticketCode}</span>
@@ -230,6 +341,15 @@ export default function TicketsPage({ currentUser, onOpenAuth, onOpenTicket }) {
                         <span className={`ticket-badge-priority priority-${(ticket.priority || 'MEDIUM').toLowerCase()}`}>
                           {ticket.priority || 'MEDIUM'}
                         </span>
+                        {ticket.highlighted && (
+                          <span
+                            className={`ticket-highlight-pill ${
+                              ticket.highlightLabel === 'TOP_NOTED' ? 'noted' : 'issue'
+                            }`}
+                          >
+                            {ticket.highlightLabel === 'TOP_NOTED' ? '★ TOP NOTED' : '★ TOP ISSUE'}
+                          </span>
+                        )}
                       </div>
                       <span className={`ticket-badge-status status-${(ticket.status || 'OPEN').toLowerCase()}`}>
                         {ticket.status || 'OPEN'}
@@ -249,6 +369,30 @@ export default function TicketsPage({ currentUser, onOpenAuth, onOpenTicket }) {
 
                       {isAdmin && (
                         <div className="ticket-admin-controls">
+                          <select
+                            className="tickets-filter-control"
+                            value={highlightDrafts[ticket.id] || ticket.highlightLabel || 'TOP_ISSUE'}
+                            onChange={(e) => {
+                              const nextLabel = e.target.value;
+                              setHighlightDrafts({ ...highlightDrafts, [ticket.id]: nextLabel });
+                              if (ticket.highlighted) {
+                                handleToggleHighlight(ticket, true, nextLabel);
+                              }
+                            }}
+                            aria-label={`Highlight label for ${ticket.ticketCode}`}
+                          >
+                            <option value="TOP_ISSUE">Top Issue</option>
+                            <option value="TOP_NOTED">Top Noted</option>
+                          </select>
+                          <button
+                            type="button"
+                            className={`tickets-btn ${ticket.highlighted ? 'highlight-active' : 'secondary'}`}
+                            disabled={updatingId === ticket.id}
+                            onClick={() => handleToggleHighlight(ticket, !ticket.highlighted)}
+                          >
+                            {ticket.highlighted ? '★ Unhighlight' : '☆ Highlight'}
+                          </button>
+
                           <select
                             className="tickets-filter-control"
                             value={statusDrafts[ticket.id] || ticket.status || 'OPEN'}
