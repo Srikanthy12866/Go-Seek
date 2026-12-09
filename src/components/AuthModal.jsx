@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { authStore } from '../services/authStore';
 import './AuthModal.css';
 
-const AUTH_API = process.env.REACT_APP_AUTH_API || 'https://auth-service-v3f4.onrender.com/api/auth';
+const AUTH_API = `${authStore.getAuthBaseUrl()}/api/auth`;
 
 export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
   const [mode, setMode] = useState('login'); // 'login' or 'register'
@@ -19,13 +19,19 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
     e.preventDefault();
     setError('');
 
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !password) {
+      setError('Please enter your email address and password.');
+      return;
+    }
+
     if (mode === 'register') {
       if (!name.trim()) {
         setError('Please enter your full name.');
         return;
       }
-      if (password.length < 6) {
-        setError('Password must be at least 6 characters.');
+      if (password.length < 8) {
+        setError('Password must be at least 8 characters long.');
         return;
       }
       if (password !== confirmPassword) {
@@ -36,31 +42,48 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
 
     setLoading(true);
     const endpoint = mode === 'register' ? `${AUTH_API}/register` : `${AUTH_API}/login`;
-    const payload = mode === 'register' ? { name, email, password } : { email, password };
+    const payload = mode === 'register'
+      ? { name: name.trim(), email: trimmedEmail, password }
+      : { email: trimmedEmail, password };
 
     try {
       const response = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify(payload),
       });
 
-      const data = await response.json();
+      const rawText = await response.text();
+      let data = {};
+      if (rawText) {
+        try {
+          data = JSON.parse(rawText);
+        } catch {
+          data = { error: rawText };
+        }
+      }
 
       if (!response.ok) {
-        const errorMsg = data.error || (data.details && Object.values(data.details).join(', ')) || 'Authentication failed. Please check your credentials.';
+        const errorMsg =
+          data.message ||
+          data.error ||
+          (data.details && Object.values(data.details).join(', ')) ||
+          'Authentication failed. Please check your credentials.';
         throw new Error(errorMsg);
       }
 
-      // Store auth session globally in memory (token omitted from localStorage)
+      const token = data.token || data.accessToken;
       const user = {
-        id: data.userId,
-        name: data.name,
-        email: data.email,
+        id: data.userId ?? data.id ?? null,
+        name: data.name || name.trim() || trimmedEmail,
+        email: data.email || trimmedEmail.toLowerCase(),
+        role: (data.role || 'USER').toUpperCase(),
       };
-      authStore.setAuth(data.token, user);
+      authStore.setAuth(token, user, data.refreshToken || null);
 
-      onAuthSuccess(data);
+      setPassword('');
+      setConfirmPassword('');
+      onAuthSuccess(user);
       onClose();
     } catch (err) {
       setError(err.message || 'Network error connecting to Auth Service.');
@@ -79,8 +102,8 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
           <h2>{mode === 'login' ? 'Sign In to Your Account' : 'Register New Account'}</h2>
           <p className="auth-subtitle">
             {mode === 'login'
-              ? 'Access live system hardware telemetry and diagnostic reports.'
-              : 'Create your account to unlock full host telemetry and diagnostics.'}
+              ? 'Sign in to view your raised tickets or access Administrator ticket management.'
+              : 'Create your account to raise and track issue tickets across Go-Seek.'}
           </p>
         </div>
 
@@ -135,9 +158,10 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
             <input
               id="auth-password"
               type="password"
-              placeholder="••••••••"
+              placeholder={mode === 'register' ? 'Minimum 8 characters' : '••••••••'}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
+              minLength={mode === 'register' ? 8 : undefined}
               required
             />
           </div>
@@ -162,7 +186,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess }) {
         </form>
 
         <div className="auth-footer-note">
-          Secured with Enterprise 256-bit Encryption &amp; Multi-Factor Authentication
+          Secured with JWT Role-Based Access Control &amp; Rotating Refresh Tokens
         </div>
       </div>
     </div>

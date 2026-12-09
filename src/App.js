@@ -12,6 +12,7 @@ import StoragePage from './pages/StoragePage';
 import ConnectivityPage from './pages/ConnectivityPage';
 import DevicesPage from './pages/DevicesPage';
 import EnvironmentPage from './pages/EnvironmentPage';
+import TicketsPage from './pages/TicketsPage';
 import { searchParameters } from './lib/searchParameters';
 import AuthModal from './components/AuthModal';
 import TicketModal from './components/TicketModal';
@@ -29,6 +30,7 @@ const sections = [
   { id: 'storage', label: 'Storage', icon: 'chip' },
   { id: 'connectivity', label: 'Connectivity', icon: 'wifi' },
   { id: 'devices', label: 'Devices & power', icon: 'display' },
+  { id: 'tickets', label: 'Tickets', icon: 'lock' },
   { id: 'environment', label: 'Browser environment', icon: 'globe' },
 ];
 
@@ -46,13 +48,15 @@ function AppLayout() {
   const [currentUser, setCurrentUser] = useState(() => authStore.getUser());
 
   useEffect(() => {
-    return authStore.subscribe(({ user }) => {
+    const unsubscribe = authStore.subscribe(({ user }) => {
       setCurrentUser(user);
     });
+    authStore.verifySession();
+    return unsubscribe;
   }, []);
 
-  const handleLogout = () => {
-    authStore.clearAuth();
+  const handleLogout = async () => {
+    await authStore.logout();
     setCurrentUser(null);
   };
 
@@ -222,6 +226,16 @@ function AppLayout() {
             <Route path="/storage" element={<StoragePage />} />
             <Route path="/connectivity" element={<ConnectivityPage />} />
             <Route path="/devices" element={<DevicesPage />} />
+            <Route
+              path="/tickets"
+              element={
+                <TicketsPage
+                  currentUser={currentUser}
+                  onOpenAuth={() => setIsAuthOpen(true)}
+                  onOpenTicket={() => setIsTicketOpen(true)}
+                />
+              }
+            />
             <Route path="/environment" element={<EnvironmentPage />} />
             <Route path="*" element={<Navigate to="/overview" replace />} />
           </Routes>
@@ -253,6 +267,7 @@ function AppLayout() {
         onClose={() => setIsTicketOpen(false)}
         currentUser={currentUser}
         hardwareSnapshot={hardware}
+        onViewTickets={() => navigate('/tickets')}
       />
 
       {/* Executive Report Exporter */}
