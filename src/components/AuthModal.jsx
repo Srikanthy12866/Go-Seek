@@ -91,6 +91,9 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess, initialMode 
         name: data.name || name.trim() || trimmedEmail,
         email: data.email || trimmedEmail.toLowerCase(),
         role,
+        roles: data.roles,
+        assetAccess: data.assetAccess || data.permissions,
+        createdAt: data.createdAt || null,
       };
       authStore.setAuth(token, user, data.refreshToken || null);
 

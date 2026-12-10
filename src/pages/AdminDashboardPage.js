@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { DataPanel } from '../components/HardwareUI';
-import { authStore } from '../services/authStore';
+import { authStore, ADMIN_ASSET_CATALOG, CLIENT_ASSET_CATALOG } from '../services/authStore';
 import './AdminDashboardPage.css';
 
 const APP_API = process.env.REACT_APP_APP_API || 'https://go-seek-backend.onrender.com/api';
@@ -24,6 +24,9 @@ export default function AdminDashboardPage({ currentUser, onOpenAdminAuth, onNav
   const [contacts, setContacts] = useState([]);
   const [loading, setLoading] = useState(false);
   const [busyContactId, setBusyContactId] = useState(null);
+  const [busyUserId, setBusyUserId] = useState(null);
+  const [userDrafts, setUserDrafts] = useState({});
+  const [expandedUserId, setExpandedUserId] = useState(null);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [sendingEmail, setSendingEmail] = useState(false);
@@ -48,7 +51,18 @@ export default function AdminDashboardPage({ currentUser, onOpenAdminAuth, onNav
       }
 
       if (dashRes.ok) setDashboard(await dashRes.json());
-      if (authRes.ok) setAuthOverview(await authRes.json());
+      if (authRes.ok) {
+        const overview = await authRes.json();
+        setAuthOverview(overview);
+        const drafts = {};
+        (overview.users || []).forEach((u) => {
+          drafts[u.id] = {
+            roles: Array.isArray(u.roles) && u.roles.length > 0 ? u.roles : [u.role || 'CLIENT'],
+            assetAccess: Array.isArray(u.assetAccess) ? u.assetAccess : (u.permissions || []),
+          };
+        });
+        setUserDrafts(drafts);
+      }
       if (contactsRes.ok) {
         const list = await contactsRes.json();
         setContacts(Array.isArray(list) ? list : []);
@@ -124,6 +138,48 @@ export default function AdminDashboardPage({ currentUser, onOpenAdminAuth, onNav
       setError(err.message);
     } finally {
       setBusyContactId(null);
+    }
+  };
+
+  const toggleRoleDraft = (userId, roleName) => {
+    setUserDrafts((prev) => {
+      const current = prev[userId] || { roles: ['CLIENT'], assetAccess: [] };
+      const has = current.roles.includes(roleName);
+      const nextRoles = has ? current.roles.filter((r) => r !== roleName) : [...current.roles, roleName];
+      const safeRoles = nextRoles.length > 0 ? nextRoles : [roleName];
+      const roleAssets = roleName === 'ADMIN' ? ADMIN_ASSET_CATALOG : CLIENT_ASSET_CATALOG;
+      const nextAssets = has
+        ? current.assetAccess.filter((a) => !roleAssets.includes(a))
+        : Array.from(new Set([...current.assetAccess, ...roleAssets]));
+      return { ...prev, [userId]: { roles: safeRoles, assetAccess: nextAssets } };
+    });
+  };
+
+  const toggleAssetDraft = (userId, assetKey) => {
+    setUserDrafts((prev) => {
+      const current = prev[userId] || { roles: ['CLIENT'], assetAccess: [] };
+      const has = current.assetAccess.includes(assetKey);
+      const nextAssets = has
+        ? current.assetAccess.filter((a) => a !== assetKey)
+        : [...current.assetAccess, assetKey];
+      return { ...prev, [userId]: { ...current, assetAccess: nextAssets } };
+    });
+  };
+
+  const handleSaveUserAccess = async (user) => {
+    const draft = userDrafts[user.id];
+    if (!draft) return;
+    setBusyUserId(user.id);
+    setError('');
+    setMessage('');
+    try {
+      const updated = await authStore.updateUserAccess(user.id, draft.roles, draft.assetAccess);
+      setMessage(`Updated ${updated.email}: Roles [${(updated.roles || []).join(', ')}], ${(updated.assetAccess || []).length} API assets.`);
+      loadData();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusyUserId(null);
     }
   };
 
@@ -249,7 +305,13 @@ export default function AdminDashboardPage({ currentUser, onOpenAdminAuth, onNav
         <DataPanel title="Administrator Access & Session Details" icon="lock">
           <div className="hub-kv-list">
             <div className="hub-kv"><span>Email</span><strong>{currentUser?.email}</strong></div>
-            <div className="hub-kv"><span>Roles</span><code>{(accessDetails.roles || ['ROLE_ADMIN', 'ROLE_USER']).join(', ')}</code></div>
+            <div className="hub-kv"><span>Roles</span><code>{(authStore.getRoles() || ['ADMIN']).join(', ')}</code></div>
+            <div className="hub-kv">
+              <span>Visible Menus</span>
+              <span>
+                Admin: <strong>{authStore.hasAdminAccess() ? 'ON' : 'OFF'}</strong> · Client: <strong>{authStore.hasClientAccess() ? 'ON' : 'OFF'}</strong>
+              </span>
+            </div>
             <div className="hub-kv"><span>JWT Issuer</span><code>{claims?.iss || 'go-seek-auth'}</code></div>
             <div className="hub-kv"><span>JWT Audience</span><code>{claims?.aud || 'go-seek-ecosystem'}</code></div>
             <div className="hub-kv"><span>Expires At</span><span>{claims?.exp ? fmtTime(claims.exp * 1000) : '—'}</span></div>
@@ -257,26 +319,81 @@ export default function AdminDashboardPage({ currentUser, onOpenAdminAuth, onNav
             <div className="hub-kv"><span>Backend API</span><code>{APP_API}</code></div>
           </div>
           <div className="hub-perms">
-            {(accessDetails.permissions || []).map((p) => (
+            {(authStore.getAssetAccess() || accessDetails.assetAccess || []).map((p) => (
               <span key={p} className="hub-perm-chip">{p}</span>
             ))}
           </div>
         </DataPanel>
 
-        <DataPanel title={`Registered Users (${authOverview?.totalUsers ?? 0})`} icon="globe">
+        <DataPanel title={`Registered Users & Per-API AssetAccess (${authOverview?.totalUsers ?? 0})`} icon="globe">
           {!authOverview ? (
             <div className="hub-muted">Auth service admin overview unavailable.</div>
           ) : (
             <div className="hub-users-list">
-              {(authOverview.users || []).map((u) => (
-                <div key={u.id || u.email} className="hub-user-row">
-                  <div>
-                    <strong>{u.name}</strong>
-                    <div className="hub-muted">{u.email}</div>
+              {(authOverview.users || []).map((u) => {
+                const draft = userDrafts[u.id] || {
+                  roles: u.roles || [u.role || 'CLIENT'],
+                  assetAccess: u.assetAccess || u.permissions || [],
+                };
+                const expanded = expandedUserId === u.id;
+                return (
+                  <div key={u.id || u.email} className="hub-contact-card">
+                    <div className="hub-user-row" style={{ borderBottom: 'none', paddingBottom: 0 }}>
+                      <div>
+                        <strong>{u.name}</strong>
+                        <div className="hub-muted">{u.email}</div>
+                      </div>
+                      <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                        <label style={{ fontSize: '12px', display: 'inline-flex', gap: '4px', alignItems: 'center' }}>
+                          <input
+                            type="checkbox"
+                            checked={draft.roles.includes('ADMIN')}
+                            onChange={() => toggleRoleDraft(u.id, 'ADMIN')}
+                          />
+                          ADMIN
+                        </label>
+                        <label style={{ fontSize: '12px', display: 'inline-flex', gap: '4px', alignItems: 'center' }}>
+                          <input
+                            type="checkbox"
+                            checked={draft.roles.includes('CLIENT')}
+                            onChange={() => toggleRoleDraft(u.id, 'CLIENT')}
+                          />
+                          CLIENT
+                        </label>
+                        <button
+                          type="button"
+                          className="tickets-btn secondary"
+                          onClick={() => setExpandedUserId(expanded ? null : u.id)}
+                        >
+                          {expanded ? 'Hide APIs' : `APIs (${draft.assetAccess.length})`}
+                        </button>
+                        <button
+                          type="button"
+                          className="tickets-btn primary"
+                          disabled={busyUserId === u.id}
+                          onClick={() => handleSaveUserAccess(u)}
+                        >
+                          {busyUserId === u.id ? 'Saving…' : 'Save'}
+                        </button>
+                      </div>
+                    </div>
+                    {expanded && (
+                      <div style={{ marginTop: '8px', paddingTop: '8px', borderTop: '1px solid rgba(148,163,184,0.16)', display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                        {[...ADMIN_ASSET_CATALOG, ...CLIENT_ASSET_CATALOG].map((asset) => (
+                          <label key={asset} style={{ fontSize: '11px', display: 'inline-flex', gap: '4px', alignItems: 'center' }}>
+                            <input
+                              type="checkbox"
+                              checked={draft.assetAccess.includes(asset)}
+                              onChange={() => toggleAssetDraft(u.id, asset)}
+                            />
+                            <code>{asset}</code>
+                          </label>
+                        ))}
+                      </div>
+                    )}
                   </div>
-                  <span className={`hub-role-badge ${u.role === 'ADMIN' ? 'admin' : ''}`}>{u.role}</span>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </DataPanel>

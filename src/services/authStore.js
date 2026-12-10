@@ -1,6 +1,22 @@
-// Centralized authentication & session store with single-flight refresh token rotation
+// Centralized authentication, multi-role RBAC & per-API assetAccess store with single-flight refresh rotation
 
 const DEFAULT_AUTH_URL = 'https://auth-service-v3f4.onrender.com';
+
+export const ADMIN_ASSET_CATALOG = [
+  'asset:admin:dashboard',
+  'asset:admin:notifications',
+  'asset:admin:users',
+  'asset:tickets:admin',
+  'asset:contacts:admin',
+  'asset:chat:admin',
+  'asset:resume:admin',
+];
+
+export const CLIENT_ASSET_CATALOG = [
+  'asset:tickets:client',
+  'asset:chat:client',
+  'asset:tasks:client',
+];
 
 function resolveAuthBaseUrl() {
   if (process.env.REACT_APP_AUTH_URL) {
@@ -20,6 +36,58 @@ const STORAGE_KEYS = {
   user: 'goseek_auth_user',
 };
 
+function decodeJwtPayload(token) {
+  if (!token || typeof token !== 'string') return null;
+  try {
+    const parts = token.split('.');
+    if (parts.length < 2) return null;
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=');
+    return JSON.parse(atob(padded));
+  } catch {
+    return null;
+  }
+}
+
+function normalizeUser(user, token) {
+  if (!user) return null;
+  const claims = decodeJwtPayload(token);
+  const primaryRole = (user.role || claims?.role || 'CLIENT').toUpperCase();
+
+  const rawRoles = Array.isArray(user.roles) && user.roles.length > 0
+    ? user.roles
+    : Array.isArray(claims?.roles) && claims.roles.length > 0
+    ? claims.roles
+    : primaryRole === 'ADMIN'
+    ? ['ADMIN', 'CLIENT']
+    : ['CLIENT'];
+  const roles = Array.from(new Set(rawRoles.map((r) => String(r).trim().toUpperCase()).filter(Boolean)));
+
+  const rawAssets = Array.isArray(user.assetAccess)
+    ? user.assetAccess
+    : Array.isArray(user.permissions)
+    ? user.permissions
+    : Array.isArray(claims?.assetAccess)
+    ? claims.assetAccess
+    : Array.isArray(claims?.permissions)
+    ? claims.permissions
+    : [
+        ...(roles.includes('ADMIN') ? ADMIN_ASSET_CATALOG : []),
+        ...(roles.includes('CLIENT') || roles.includes('USER') ? CLIENT_ASSET_CATALOG : []),
+      ];
+  const assetAccess = Array.from(new Set(rawAssets.map((a) => String(a).trim().toLowerCase()).filter(Boolean)));
+
+  return {
+    id: user.id ?? user.userId ?? claims?.userId ?? null,
+    name: user.name || claims?.name || '',
+    email: (user.email || claims?.sub || '').toLowerCase(),
+    role: primaryRole,
+    roles,
+    assetAccess,
+    createdAt: user.createdAt || claims?.createdAt || null,
+  };
+}
+
 function readPersisted() {
   try {
     if (typeof sessionStorage === 'undefined') {
@@ -28,8 +96,8 @@ function readPersisted() {
     const token = sessionStorage.getItem(STORAGE_KEYS.token) || null;
     const refreshToken = sessionStorage.getItem(STORAGE_KEYS.refreshToken) || null;
     const rawUser = sessionStorage.getItem(STORAGE_KEYS.user);
-    const user = rawUser ? JSON.parse(rawUser) : null;
-    return { token, refreshToken, user };
+    const parsed = rawUser ? JSON.parse(rawUser) : null;
+    return { token, refreshToken, user: normalizeUser(parsed, token) };
   } catch {
     return { token: null, refreshToken: null, user: null };
   }
@@ -54,7 +122,6 @@ function persistState() {
     if (activeAuthUser) sessionStorage.setItem(STORAGE_KEYS.user, JSON.stringify(activeAuthUser));
     else sessionStorage.removeItem(STORAGE_KEYS.user);
 
-    // Clear any legacy localStorage keys
     if (typeof localStorage !== 'undefined') {
       localStorage.removeItem('goseek_token');
       localStorage.removeItem('goseek_user');
@@ -70,7 +137,11 @@ function emitChange() {
     user: activeAuthUser,
     refreshToken: activeRefreshToken,
     isAuthenticated: Boolean(activeAuthToken && activeAuthUser),
-    isAdmin: Boolean(activeAuthToken && (activeAuthUser?.role || '').toUpperCase() === 'ADMIN'),
+    isAdmin: authStore.hasAdminAccess(),
+    hasAdminAccess: authStore.hasAdminAccess(),
+    hasClientAccess: authStore.hasClientAccess(),
+    roles: activeAuthUser?.roles || [],
+    assetAccess: activeAuthUser?.assetAccess || [],
   };
   listeners.forEach((listener) => {
     try {
@@ -96,19 +167,34 @@ export const authStore = {
   getToken: () => activeAuthToken,
   getRefreshToken: () => activeRefreshToken,
   getUser: () => activeAuthUser,
+  getRoles: () => activeAuthUser?.roles || [],
+  getAssetAccess: () => activeAuthUser?.assetAccess || [],
   isAuthenticated: () => Boolean(activeAuthToken && activeAuthUser),
-  isAdmin: () => Boolean(activeAuthToken && (activeAuthUser?.role || '').toUpperCase() === 'ADMIN'),
+  hasAdminAccess: () => {
+    if (!activeAuthToken || !activeAuthUser) return false;
+    const roles = activeAuthUser.roles || [];
+    const assets = activeAuthUser.assetAccess || [];
+    return (
+      (activeAuthUser.role || '').toUpperCase() === 'ADMIN' ||
+      roles.includes('ADMIN') ||
+      assets.some((a) => a.includes(':admin'))
+    );
+  },
+  hasClientAccess: () => {
+    if (!activeAuthToken || !activeAuthUser) return false;
+    const roles = activeAuthUser.roles || [];
+    const assets = activeAuthUser.assetAccess || [];
+    return roles.includes('CLIENT') || assets.some((a) => a.endsWith(':client'));
+  },
+  hasAssetAccess: (asset) => {
+    if (!activeAuthToken || !activeAuthUser) return false;
+    return (activeAuthUser.assetAccess || []).includes(String(asset || '').trim().toLowerCase());
+  },
+  isAdmin: () => authStore.hasAdminAccess(),
 
   setAuth: (token, user, refreshToken = undefined) => {
     activeAuthToken = token || null;
-    activeAuthUser = user
-      ? {
-          id: user.id ?? user.userId ?? null,
-          name: user.name || '',
-          email: user.email || '',
-          role: (user.role || 'USER').toUpperCase(),
-        }
-      : null;
+    activeAuthUser = normalizeUser(user, activeAuthToken);
     if (refreshToken !== undefined) {
       activeRefreshToken = refreshToken || null;
     }
@@ -118,10 +204,7 @@ export const authStore = {
 
   refreshSession: async () => {
     if (inflightRefreshPromise) return inflightRefreshPromise;
-    if (!activeRefreshToken) {
-      authStore.clearAuth();
-      return null;
-    }
+    if (!activeRefreshToken) return null;
 
     inflightRefreshPromise = (async () => {
       try {
@@ -130,25 +213,32 @@ export const authStore = {
           headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
           body: JSON.stringify({ refreshToken: activeRefreshToken }),
         });
+
         if (!res.ok) {
           authStore.clearAuth();
           return null;
         }
+
         const data = await parseJsonSafely(res);
-        const newToken = data.accessToken || data.token;
-        const newRefresh = data.refreshToken;
-        if (newToken && newRefresh) {
-          const updatedUser = {
-            id: data.userId ?? activeAuthUser?.id ?? null,
-            name: data.name || activeAuthUser?.name || '',
-            email: data.email || activeAuthUser?.email || '',
-            role: (data.role || activeAuthUser?.role || 'USER').toUpperCase(),
-          };
-          authStore.setAuth(newToken, updatedUser, newRefresh);
-          return newToken;
+        const nextToken = data.accessToken || data.token || null;
+        const nextRefresh = data.refreshToken || null;
+        if (!nextToken) {
+          authStore.clearAuth();
+          return null;
         }
-        authStore.clearAuth();
-        return null;
+
+        const nextUser = {
+          id: data.userId ?? activeAuthUser?.id ?? null,
+          name: data.name || activeAuthUser?.name || '',
+          email: data.email || activeAuthUser?.email || '',
+          role: (data.role || activeAuthUser?.role || 'CLIENT').toUpperCase(),
+          roles: data.roles || activeAuthUser?.roles,
+          assetAccess: data.assetAccess || data.permissions || activeAuthUser?.assetAccess,
+          createdAt: data.createdAt || activeAuthUser?.createdAt || null,
+        };
+
+        authStore.setAuth(nextToken, nextUser, nextRefresh);
+        return nextToken;
       } catch {
         return null;
       } finally {
@@ -172,17 +262,40 @@ export const authStore = {
         return null;
       }
       const profile = await parseJsonSafely(res);
-      const updatedUser = {
+      const syncedUser = {
         id: profile.id ?? activeAuthUser?.id ?? null,
         name: profile.name || activeAuthUser?.name || '',
         email: profile.email || activeAuthUser?.email || '',
-        role: (profile.role || activeAuthUser?.role || 'USER').toUpperCase(),
+        role: (profile.role || activeAuthUser?.role || 'CLIENT').toUpperCase(),
+        roles: profile.roles || activeAuthUser?.roles,
+        assetAccess: profile.assetAccess || profile.permissions || activeAuthUser?.assetAccess,
+        createdAt: profile.createdAt || activeAuthUser?.createdAt || null,
       };
-      authStore.setAuth(activeAuthToken, updatedUser, activeRefreshToken);
-      return updatedUser;
+      authStore.setAuth(activeAuthToken, syncedUser);
+      return activeAuthUser;
     } catch {
       return activeAuthUser;
     }
+  },
+
+  updateUserAccess: async (userId, roles, assetAccess) => {
+    const res = await authStore.authorizedFetch(`${AUTH_BASE_URL}/api/auth/admin/users/${userId}/access`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ roles, assetAccess }),
+    });
+    const data = await parseJsonSafely(res);
+    if (!res.ok) {
+      throw new Error(data.message || data.error || 'Failed to update user access.');
+    }
+
+    if (activeAuthUser && (activeAuthUser.id === userId || activeAuthUser.email === data.email?.toLowerCase())) {
+      const renewed = await authStore.refreshSession();
+      if (!renewed) {
+        authStore.setAuth(activeAuthToken, data);
+      }
+    }
+    return data;
   },
 
   logout: async () => {
@@ -231,18 +344,7 @@ export const authStore = {
     emitChange();
   },
 
-  decodeTokenClaims: () => {
-    if (!activeAuthToken || typeof activeAuthToken !== 'string') return null;
-    try {
-      const parts = activeAuthToken.split('.');
-      if (parts.length < 2) return null;
-      const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
-      const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=');
-      return JSON.parse(atob(padded));
-    } catch {
-      return null;
-    }
-  },
+  decodeTokenClaims: () => decodeJwtPayload(activeAuthToken),
 
   subscribe: (listener) => {
     listeners.add(listener);

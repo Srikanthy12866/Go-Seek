@@ -22,7 +22,7 @@ import ReportExportModal from './components/ReportExportModal';
 import { authStore } from './services/authStore';
 import './App.css';
 
-const sections = [
+const hardwareSections = [
   { id: 'overview', label: 'Overview', icon: 'grid' },
   { id: 'compute', label: 'Compute & graphics', icon: 'chip' },
   { id: 'applications', label: 'Applications', icon: 'grid' },
@@ -32,9 +32,6 @@ const sections = [
   { id: 'storage', label: 'Storage', icon: 'chip' },
   { id: 'connectivity', label: 'Connectivity', icon: 'wifi' },
   { id: 'devices', label: 'Devices & power', icon: 'display' },
-  { id: 'tickets', label: 'Tickets', icon: 'lock' },
-  { id: 'chat', label: 'Encrypted Chat', icon: 'wifi' },
-  { id: 'admin', label: 'Admin Hub', icon: 'grid' },
   { id: 'environment', label: 'Browser environment', icon: 'globe' },
 ];
 
@@ -66,9 +63,15 @@ function AppLayout() {
   };
 
   const searchResults = searchParameters(hardware, searchQuery);
-  const visibleSections = window.deviceHardware
-    ? sections
-    : sections.filter(section => !['storage', 'devices', 'applications'].includes(section.id));
+  const visibleHardwareSections = window.deviceHardware
+    ? hardwareSections
+    : hardwareSections.filter(section => !['storage', 'devices', 'applications'].includes(section.id));
+
+  const isAuthenticated = authStore.isAuthenticated();
+  const hasAdminAccess = authStore.hasAdminAccess();
+  const hasClientAccess = authStore.hasClientAccess();
+  const showClientMenus = !isAuthenticated || hasClientAccess;
+  const showAdminMenus = !isAuthenticated || hasAdminAccess;
 
   const exportReport = () => {
     setIsExportOpen(true);
@@ -104,7 +107,11 @@ function AppLayout() {
               <div className="user-avatar">{currentUser.name ? currentUser.name[0].toUpperCase() : 'U'}</div>
               <div className="user-details">
                 <span className="user-name">{currentUser.name}</span>
-                <span className="user-role">{currentUser.role || 'USER'}</span>
+                <span className="user-role">
+                  {hasAdminAccess && hasClientAccess
+                    ? 'ADMIN + CLIENT'
+                    : (currentUser.roles || [currentUser.role || 'CLIENT']).join(' · ')}
+                </span>
               </div>
               <button className="user-logout-btn" onClick={handleLogout} title="Log Out" aria-label="Log Out">✕</button>
             </div>
@@ -135,7 +142,7 @@ function AppLayout() {
 
         <div className="sidebar-label">DEVICE REPORT</div>
         <nav className="side-nav" aria-label="Report sections">
-          {visibleSections.map(section => (
+          {visibleHardwareSections.map(section => (
             <NavLink
               key={section.id}
               to={`/${section.id}`}
@@ -147,6 +154,72 @@ function AppLayout() {
             </NavLink>
           ))}
         </nav>
+
+        {/* Role-Based Client Menus: Shown to Guests, Clients, AND Admins with Client permissions */}
+        {showClientMenus && (
+          <>
+            <div className="sidebar-label">CLIENT MENUS</div>
+            <nav className="side-nav" aria-label="Client menus">
+              {(!isAuthenticated || authStore.hasAssetAccess('asset:tickets:client')) && (
+                <NavLink
+                  to="/tickets"
+                  end
+                  className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
+                  aria-label="My Tickets"
+                >
+                  <Icon name="lock" /><span>My Tickets</span>{location.pathname === '/tickets' && <i />}
+                </NavLink>
+              )}
+              {(!isAuthenticated || authStore.hasAssetAccess('asset:chat:client')) && (
+                <NavLink
+                  to="/chat"
+                  end
+                  className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
+                  aria-label="Client Chat"
+                >
+                  <Icon name="wifi" /><span>Client Chat</span>{location.pathname === '/chat' && <i />}
+                </NavLink>
+              )}
+            </nav>
+          </>
+        )}
+
+        {/* Role-Based Admin Menus: Shown to Admins (alongside Client Menus when dual access is granted) */}
+        {showAdminMenus && (
+          <>
+            <div className="sidebar-label">ADMIN MENUS</div>
+            <nav className="side-nav" aria-label="Admin menus">
+              <NavLink
+                to="/admin"
+                end
+                className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
+                aria-label="Admin Hub"
+              >
+                <Icon name="grid" /><span>Admin Hub</span>{location.pathname === '/admin' && <i />}
+              </NavLink>
+              {hasAdminAccess && !showClientMenus && authStore.hasAssetAccess('asset:tickets:admin') && (
+                <NavLink
+                  to="/tickets"
+                  end
+                  className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
+                  aria-label="All Tickets"
+                >
+                  <Icon name="lock" /><span>All Tickets</span>{location.pathname === '/tickets' && <i />}
+                </NavLink>
+              )}
+              {hasAdminAccess && !showClientMenus && authStore.hasAssetAccess('asset:chat:admin') && (
+                <NavLink
+                  to="/chat"
+                  end
+                  className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
+                  aria-label="Admin Chat"
+                >
+                  <Icon name="wifi" /><span>Admin Chat</span>{location.pathname === '/chat' && <i />}
+                </NavLink>
+              )}
+            </nav>
+          </>
+        )}
 
         {/* Issue Ticketing Trigger Button */}
         <div className="sidebar-ticket-cta">

@@ -16,7 +16,15 @@ const fmtTime = (val) => {
 
 export default function ChatPage({ currentUser, onOpenAuth, onOpenAdminAuth }) {
   const isAuthenticated = authStore.isAuthenticated();
-  const isAdmin = authStore.isAdmin();
+  const canUseAdminChat = authStore.hasAssetAccess('asset:chat:admin');
+  const canUseClientChat = authStore.hasAssetAccess('asset:chat:client');
+  const [chatMode, setChatMode] = useState(canUseAdminChat ? 'admin' : 'client');
+  const isAdmin = canUseAdminChat && (!canUseClientChat || chatMode === 'admin');
+
+  useEffect(() => {
+    if (canUseAdminChat && !canUseClientChat) setChatMode('admin');
+    else if (!canUseAdminChat && canUseClientChat) setChatMode('client');
+  }, [canUseAdminChat, canUseClientChat]);
 
   const [threads, setThreads] = useState([]);
   const [activeThread, setActiveThread] = useState(null);
@@ -190,6 +198,32 @@ export default function ChatPage({ currentUser, onOpenAuth, onOpenAdminAuth }) {
 
   return (
     <div className="goseek-chat-page">
+      {canUseAdminChat && canUseClientChat && (
+        <div className="tickets-scope-toggle" role="group" aria-label="Chat mode">
+          <button
+            type="button"
+            className={`tickets-scope-btn ${chatMode === 'admin' ? 'active' : ''}`}
+            onClick={() => {
+              setChatMode('admin');
+              setActiveThread(null);
+              setMessages([]);
+            }}
+          >
+            Admin Inbox (All Users)
+          </button>
+          <button
+            type="button"
+            className={`tickets-scope-btn ${chatMode === 'client' ? 'active' : ''}`}
+            onClick={() => {
+              setChatMode('client');
+              setActiveThread(null);
+              setMessages([]);
+            }}
+          >
+            Client Direct Chat
+          </button>
+        </div>
+      )}
       {error && <div className="tickets-banner error">{error}</div>}
       {notice && <div className="tickets-banner success">{notice}</div>}
 
