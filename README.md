@@ -137,3 +137,29 @@ For desktop changes, the collector-to-UI contract is the object returned by `get
 ```
 Reminder for me: Not to describe the app as running on "any OS" until that OS has a build target, collector implementation, and hardware validation.
 ```
+
+---
+
+## Roadmap & Phased Implementation Plan
+
+### Phase 1 — Real-Time Telemetry & Core Diagnostics
+- Historical CPU, GPU, RAM, disk, and network charts
+- Process-level resource monitor
+- Temperature and fan-speed monitoring
+- Battery health and charge-cycle tracking
+
+### Phase 2 — Hardware Health, Alerts & Network Testing
+- Custom hardware threshold alerts
+- Disk SMART health monitoring
+- Network speed, latency, and packet-loss testing
+- Multi-monitor system overview
+
+### Phase 3 — Reporting, Comparison & Accessibility
+- Scheduled diagnostic reports
+- Privacy-controlled report sharing
+- Snapshot comparison across devices
+- Keyboard shortcuts and accessibility mode
+
+### Phase 4 — Intelligence & Extensibility
+- Hardware anomaly detection
+- Plugin support for additional sensors
