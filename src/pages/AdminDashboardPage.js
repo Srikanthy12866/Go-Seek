@@ -23,7 +23,8 @@ export default function AdminDashboardPage({ currentUser, onOpenAdminAuth, onNav
   const [authOverview, setAuthOverview] = useState(null);
   const [contacts, setContacts] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [busyContactId, setBusyContactId] = useState(null);
+  const [acceptingContactId, setAcceptingContactId] = useState(null);
+  const [rejectingContactId, setRejectingContactId] = useState(null);
   const [busyUserId, setBusyUserId] = useState(null);
   const [userDrafts, setUserDrafts] = useState({});
   const [expandedUserId, setExpandedUserId] = useState(null);
@@ -102,7 +103,7 @@ export default function AdminDashboardPage({ currentUser, onOpenAdminAuth, onNav
   };
 
   const handleAcceptContact = async (c) => {
-    setBusyContactId(c.id);
+    setAcceptingContactId(c.id);
     setError('');
     setMessage('');
     try {
@@ -119,13 +120,13 @@ export default function AdminDashboardPage({ currentUser, onOpenAdminAuth, onNav
     } catch (err) {
       setError(err.message);
     } finally {
-      setBusyContactId(null);
+      setAcceptingContactId(null);
     }
   };
 
   const handleRejectContact = async (c) => {
     if (!window.confirm(`Send a polite rejection email to ${c.email} and remove this inquiry?`)) return;
-    setBusyContactId(c.id);
+    setRejectingContactId(c.id);
     setError('');
     setMessage('');
     try {
@@ -137,7 +138,7 @@ export default function AdminDashboardPage({ currentUser, onOpenAdminAuth, onNav
     } catch (err) {
       setError(err.message);
     } finally {
-      setBusyContactId(null);
+      setRejectingContactId(null);
     }
   };
 
@@ -429,19 +430,19 @@ export default function AdminDashboardPage({ currentUser, onOpenAdminAuth, onNav
                     <button
                       type="button"
                       className="tickets-btn admin-accent"
-                      disabled={busyContactId === c.id || isAccepted}
+                      disabled={acceptingContactId === c.id || isAccepted}
                       onClick={() => handleAcceptContact(c)}
                     >
-                      {busyContactId === c.id ? 'Processing…' : isAccepted ? 'Added / Accepted' : 'Add (Accept)'}
+                      {acceptingContactId === c.id ? 'Processing…' : isAccepted ? 'Added / Accepted' : 'Add (Accept)'}
                     </button>
                     <button
                       type="button"
                       className="tickets-btn secondary"
                       style={{ color: '#f87171', borderColor: 'rgba(248, 113, 113, 0.45)' }}
-                      disabled={busyContactId === c.id}
+                      disabled={rejectingContactId === c.id}
                       onClick={() => handleRejectContact(c)}
                     >
-                      Remove (Reject)
+                      {rejectingContactId === c.id ? 'Removing…' : 'Remove (Reject)'}
                     </button>
                   </div>
                 </div>
