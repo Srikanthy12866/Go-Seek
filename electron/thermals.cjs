@@ -2,7 +2,9 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { isLinux, readSafely } = require('./platform.cjs');
 
+/** Reads and trims a UTF-8 text value from a sysfs file, returning `null` on failure. */
 const readText = (file) => readSafely(() => fs.readFile(file, 'utf8').then((v) => v.trim()), null);
+/** Reads a numeric value from a sysfs file, returning `null` if unreadable or non-finite. */
 const readNumber = (file) => readSafely(() => fs.readFile(file, 'utf8').then((v) => {
   const n = Number(v.trim());
   return Number.isFinite(n) ? n : null;
@@ -21,6 +23,10 @@ function classifyTemperature(valueC, { highC = null, critC = null } = {}) {
   return 'normal';
 }
 
+/**
+ * Reads all temperature sensors and thresholds from Linux `/sys/class/hwmon`.
+ * @returns {Promise<Array<object>>} Normalized hwmon temperature readings, or `[]` on non-Linux.
+ */
 async function readLinuxHwmonTemperatures() {
   if (!isLinux) return [];
   const chips = await readSafely(() => fs.readdir('/sys/class/hwmon'), []);
@@ -55,6 +61,10 @@ async function readLinuxHwmonTemperatures() {
   return readings.flat().filter(Boolean);
 }
 
+/**
+ * Reads thermal zone temperatures and cooling device states from Linux `/sys/class/thermal`.
+ * @returns {Promise<{ zones: Array<object>, coolingDevices: Array<object> }>} Thermal zone and cooling data.
+ */
 async function readLinuxThermalZones() {
   if (!isLinux) return { zones: [], coolingDevices: [] };
   const entries = await readSafely(() => fs.readdir('/sys/class/thermal'), []);

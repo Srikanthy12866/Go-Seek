@@ -1,5 +1,9 @@
 import React from 'react';
 
+/**
+ * Renders a monochrome SVG icon by name from the built-in hardware icon set.
+ * @param {{ name: string, size?: number }} props
+ */
 export function Icon({ name, size = 18 }) {
   const paths = {
     grid: <><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></>,
@@ -17,6 +21,10 @@ export function Icon({ name, size = 18 }) {
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{paths[name]}</svg>;
 }
 
+/**
+ * Displays a single label/value telemetry row, falling back to 'Not reported' when empty.
+ * @param {{ label: string, value: any, mono?: boolean }} props
+ */
 export function DataRow({ label, value, mono = false }) {
   return (
     <div className="data-row">
@@ -26,6 +34,10 @@ export function DataRow({ label, value, mono = false }) {
   );
 }
 
+/**
+ * Section container with an icon, heading, and body content for grouping telemetry rows.
+ * @param {{ title: string, icon: string, children: React.ReactNode, className?: string }} props
+ */
 export function DataPanel({ title, icon, children, className = '' }) {
   return (
     <section className={`data-panel ${className}`}>

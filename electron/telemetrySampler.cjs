@@ -4,7 +4,9 @@ const { isLinux, readSafely } = require('./platform.cjs');
 
 const EXCLUDED_FS_TYPES = new Set(['squashfs', 'tmpfs', 'devtmpfs', 'overlay', 'iso9660', 'ramfs', 'efivarfs', 'autofs']);
 
+/** Returns the input number if finite, otherwise `null`. */
 const finiteOrNull = (value) => (Number.isFinite(value) ? value : null);
+/** Rounds a finite number to `digits` decimal places, returning `null` for non-finite values. */
 const round = (value, digits = 1) => (Number.isFinite(value) ? Number(value.toFixed(digits)) : null);
 
 /** Reads amdgpu-style busy percentage and hwmon temperature for DRM cards (Linux only, cheap sysfs reads). */
@@ -35,6 +37,11 @@ async function readLinuxDrmGpu() {
   return null;
 }
 
+/**
+ * Extracts utilization, temperature, and VRAM usage percentage from the busiest GPU controller.
+ * @param {object} graphics - `systeminformation.graphics()` result.
+ * @returns {{ load: number|null, temp: number|null, memUsedPct: number|null }|null} Primary GPU metrics or `null`.
+ */
 function pickGpuFromGraphics(graphics) {
   const controllers = (graphics?.controllers || []).filter((c) => Number.isFinite(c.utilizationGpu) || Number.isFinite(c.temperatureGpu));
   if (!controllers.length) return null;
@@ -46,6 +53,11 @@ function pickGpuFromGraphics(graphics) {
   };
 }
 
+/**
+ * Computes the highest usage percentage among real local filesystems larger than 1 GiB.
+ * @param {Array<object>} [filesystems=[]] - `systeminformation.fsSize()` entries.
+ * @returns {number|null} Maximum usage percentage, or `null` if none qualify.
+ */
 function maxFilesystemUse(filesystems = []) {
   const relevant = filesystems.filter((f) => f && f.size > 1024 ** 3 && !EXCLUDED_FS_TYPES.has(String(f.type).toLowerCase()) && !String(f.mount || '').startsWith('/snap'));
   if (!relevant.length) return null;
@@ -72,6 +84,7 @@ function createTelemetrySampler({
   let lastGpu = null;
   let lastDiskMaxUsed = null;
 
+  /** Collects a single telemetry sample across CPU, GPU, memory, disk, network, battery, fans, and plugins. */
   async function sample() {
     const slowTick = tick % 5 === 0; // GPU via vendor tools is expensive (nvidia-smi)
     const fsTick = tick % 15 === 0;
@@ -147,6 +160,7 @@ function createTelemetrySampler({
     return entry;
   }
 
+  /** Executes one non-overlapping sampling cycle and invokes the `onSample` callback. */
   async function run() {
     if (sampling) return;
     sampling = true;

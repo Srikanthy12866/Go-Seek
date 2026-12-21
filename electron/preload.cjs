@@ -1,5 +1,11 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
+/**
+ * Subscribes a renderer callback to an IPC event channel and returns an unsubscribe function.
+ * @param {string} channel - IPC channel name.
+ * @param {Function} callback - Handler invoked with the event payload.
+ * @returns {Function} Cleanup function that removes the listener.
+ */
 function subscribe(channel, callback) {
   if (typeof callback !== 'function') return () => {};
   const listener = (_event, payload) => callback(payload);
@@ -10,6 +16,9 @@ function subscribe(channel, callback) {
 contextBridge.exposeInMainWorld('deviceHardware', {
   // Core hardware snapshot & menu collectors
   getSnapshot: () => ipcRenderer.invoke('device:get-hardware-snapshot'),
+  refreshSnapshot: () => ipcRenderer.invoke('device:refresh-hardware-snapshot'),
+  getCollectorStats: () => ipcRenderer.invoke('device:get-collector-stats'),
+  onTelemetryDelta: (cb) => subscribe('telemetry:delta', cb),
   getOverview: () => ipcRenderer.invoke('device:get-overview'),
   getCompute: () => ipcRenderer.invoke('device:get-compute'),
   getApplications: () => ipcRenderer.invoke('device:get-applications'),

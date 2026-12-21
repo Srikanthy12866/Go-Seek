@@ -4,6 +4,9 @@ import { useHardware } from '../context/HardwareContext';
 import { formatOptional, unavailableReading } from '../lib/formatters';
 import { fetchDevicesData } from '../services/devicesService';
 
+/**
+ * Desktop-only page detailing USB/PCI device inventories, battery status, PCIe interconnects, and embedded bus/fan sensors.
+ */
 export default function DevicesPage() {
   const { hardware } = useHardware();
   const [menuData, setMenuData] = useState(null);

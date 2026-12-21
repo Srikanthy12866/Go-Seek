@@ -1,6 +1,10 @@
 import React from 'react';
 import { KEYBOARD_SHORTCUTS } from '../lib/accessibility';
 
+/**
+ * Modal for toggling visual accessibility preferences and viewing available keyboard shortcuts.
+ * @param {{ isOpen: boolean, onClose: Function, prefs: Object, onChangePrefs: Function }} props
+ */
 export default function ShortcutsModal({ isOpen, onClose, prefs, onChangePrefs }) {
   if (!isOpen) return null;
 

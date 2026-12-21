@@ -1,8 +1,10 @@
 import { describe, expect, test } from 'vitest';
 import { createRequire } from 'node:module';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { applyTelemetryDelta } from './hooks/useDeviceTelemetry';
 
 const require = createRequire(import.meta.url);
 const { createStore } = require('../electron/store.cjs');
@@ -17,6 +19,15 @@ const { createPluginManager } = require('../electron/plugins.cjs');
 const { buildBatteryReading, recordBatteryHealth, projectBatteryHealth } = require('../electron/batteryHealth.cjs');
 const { summarizeProcesses } = require('../electron/processes.cjs');
 const { classifyTemperature } = require('../electron/thermals.cjs');
+const { createSnapshotStore } = require('../electron/utility/telemetry/store/snapshotStore.cjs');
+const { createCpuCollector } = require('../electron/utility/telemetry/collectors/cpuCollector.cjs');
+const { parseLinuxMeminfo } = require('../electron/utility/telemetry/collectors/memoryCollector.cjs');
+const { parseLinuxDiskstats } = require('../electron/utility/telemetry/collectors/diskCollector.cjs');
+const { parseLinuxNetDev } = require('../electron/utility/telemetry/collectors/networkCollector.cjs');
+const { createTelemetryManager } = require('../electron/services/telemetryManager.cjs');
+const { createDiagnosticsManager } = require('../electron/services/diagnosticsManager.cjs');
+const { parseLinuxProcStatCounters } = require('../electron/utility/telemetry/collectors/socCollector.cjs');
+const { hardenWindow, hardenSession, buildCspHeader } = require('../electron/security/appHardening.cjs');
 
 describe('Electron Phase 1-4 backend modules', () => {
   test('Phase 1: battery health tracking & 80% projection', () => {
@@ -148,5 +159,124 @@ describe('Electron Phase 1-4 backend modules', () => {
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
+  });
+
+  test('UtilityProcess architecture: snapshotStore delta diffing, OS counter collectors & TelemetryManager', async () => {
+    // 1. SnapshotStore preserves static keys while emitting minimal deltas
+    const store = createSnapshotStore({ cpu: { logicalCores: 4, utilizationPercent: 10 }, memory: { totalBytes: 16e9 } });
+    const d1 = store.applyPatch({ cpu: { utilizationPercent: 45 } });
+    expect(d1.version).toBe(1);
+    expect(d1.changes).toEqual({ cpu: { utilizationPercent: 45 } });
+    expect(store.getSnapshot().cpu.logicalCores).toBe(4);
+    expect(store.applyPatch({ cpu: { utilizationPercent: 45 } })).toBeNull(); // no-op suppressed
+
+    // 2. Renderer delta merge preserves static keys
+    const merged = applyTelemetryDelta({ cpu: { logicalCores: 4, utilizationPercent: 10 }, soc: { name: 'i3' } }, d1);
+    expect(merged.cpu.logicalCores).toBe(4);
+    expect(merged.cpu.utilizationPercent).toBe(45);
+    expect(merged.soc.name).toBe('i3');
+
+    // 3. CPU counter delta math
+    const cpuCol = createCpuCollector();
+    cpuCol.sampleCounters([{ speed: 3300, times: { user: 100, nice: 0, sys: 50, idle: 850, irq: 0 } }]);
+    const second = cpuCol.sampleCounters([{ speed: 3300, times: { user: 150, nice: 0, sys: 75, idle: 875, irq: 0 } }]);
+    // delta total = 100, delta idle = 25 -> 75% busy
+    expect(second.utilizationPercent).toBe(75);
+    expect(second.averageSpeedGhz).toBe(3.3);
+
+    // 4. Linux /proc parsers
+    const mem = parseLinuxMeminfo('MemTotal: 16000000 kB\nMemAvailable: 8000000 kB\nSwapTotal: 2000000 kB\nSwapFree: 1500000 kB\n');
+    expect(mem.usedPercent).toBe(50);
+    expect(mem.swapPct).toBe(25);
+    expect(parseLinuxDiskstats('   8 0 sda 1 0 100 0 1 0 200 0 0 0 0\n   8 1 sda1 1 0 999 0 1 0 999 0 0 0 0\n')).toEqual({ sectorsRead: 100, sectorsWritten: 200 });
+    expect(parseLinuxNetDev('Inter-|\n face |\n  lo: 999 0 0 0 0 0 0 0 999 0\n eth0: 500 0 0 0 0 0 0 0 250 0\n')).toEqual({ rxBytes: 500, txBytes: 250 });
+
+    // 5. TelemetryManager UtilityProcess lifecycle + delta mirroring + crash recovery
+    const children = [];
+    const mockUtilityProcess = {
+      fork() {
+        const proc = new EventEmitter();
+        proc.postMessage = (msg) => {
+          if (msg.type === 'rpc' && msg.action === 'snapshot:get') {
+            proc.emit('message', { type: 'rpc:result', id: msg.id, ok: true, result: { runtime: 'desktop', cpu: { logicalCores: 4, utilizationPercent: 12 } } });
+          } else if (msg.type === 'rpc' && msg.action === 'shutdown') {
+            proc.emit('message', { type: 'rpc:result', id: msg.id, ok: true, result: true });
+          }
+        };
+        proc.kill = () => {};
+        children.push(proc);
+        return proc;
+      },
+    };
+
+    const deltas = [];
+    const manager = createTelemetryManager({
+      utilityProcessApi: mockUtilityProcess,
+      userDataDir: os.tmpdir(),
+      onDelta: (d) => deltas.push(d),
+    });
+    manager.start();
+    const initial = await manager.getSnapshot();
+    expect(initial.cpu.logicalCores).toBe(4);
+
+    // Emit delta from worker and verify instant mirrored cache update
+    children[0].emit('message', { type: 'telemetry:delta', payload: { version: 2, timestamp: Date.now(), changes: { cpu: { utilizationPercent: 64 } } } });
+    expect(deltas).toHaveLength(1);
+    const cached = await manager.getSnapshot();
+    expect(cached.cpu.utilizationPercent).toBe(64);
+    expect(cached.cpu.logicalCores).toBe(4);
+
+    // Simulate crash -> increments restart counter
+    children[0].emit('exit', 1);
+    expect(manager.getRestartCount()).toBe(1);
+    await manager.shutdown();
+  });
+
+  test('SoC collector parser, DiagnosticsManager & Electron anti-snooping hardening', async () => {
+    const stat = parseLinuxProcStatCounters('ctxt 123456\nintr 78901 0 0\nprocs_running 2\nprocs_blocked 0\n');
+    expect(stat).toEqual({ ctxt: 123456, intr: 78901, procsRunning: 2, procsBlocked: 0 });
+
+    // Window & session hardening
+    let protectedFlag = false;
+    const wc = new EventEmitter();
+    let devToolsClosed = false;
+    wc.closeDevTools = () => { devToolsClosed = true; };
+    const fakeWin = {
+      setContentProtection: (v) => { protectedFlag = v; },
+      webContents: wc,
+    };
+    hardenWindow(fakeWin, { isPackaged: true });
+    expect(protectedFlag).toBe(true);
+    wc.emit('devtools-opened');
+    expect(devToolsClosed).toBe(true);
+
+    let deniedPermission = null;
+    hardenSession({
+      setPermissionRequestHandler: (fn) => fn(null, 'media', (allowed) => { deniedPermission = allowed; }),
+      setPermissionCheckHandler: () => {},
+      webRequest: { onHeadersReceived: () => {} },
+    }, { isPackaged: true });
+    expect(deniedPermission).toBe(false);
+    expect(buildCspHeader(true)).toContain("frame-ancestors 'none'");
+
+    // DiagnosticsManager RPC over mocked UtilityProcess
+    const mockDiagProc = {
+      fork() {
+        const proc = new EventEmitter();
+        proc.postMessage = (msg) => {
+          if (msg.type === 'rpc' && msg.action === 'smart:get') {
+            proc.emit('message', { type: 'rpc:result', id: msg.id, ok: true, result: { disks: [] } });
+          } else if (msg.type === 'rpc' && msg.action === 'shutdown') {
+            proc.emit('message', { type: 'rpc:result', id: msg.id, ok: true, result: true });
+          }
+        };
+        proc.kill = () => {};
+        return proc;
+      },
+    };
+    const diagMgr = createDiagnosticsManager({ utilityProcessApi: mockDiagProc, userDataDir: os.tmpdir() });
+    const smartRes = await diagMgr.request('smart:get');
+    expect(smartRes).toEqual({ disks: [] });
+    await diagMgr.shutdown();
   });
 });

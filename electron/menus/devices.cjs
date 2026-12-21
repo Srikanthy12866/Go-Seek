@@ -7,6 +7,10 @@ const {
   readDevicesDynamicTelemetry,
 } = require('../linuxTelemetry.cjs');
 
+/**
+ * Enumerates PCI devices and link/power/AER attributes from Linux sysfs.
+ * @returns {Promise<Array<object>>} List of Linux PCI device records.
+ */
 async function readLinuxPciDevices() {
   if (!isLinux) return [];
   const devices = await readSafely(() => fs.readdir('/sys/bus/pci/devices'), []);
@@ -26,6 +30,10 @@ async function readLinuxPciDevices() {
   }));
 }
 
+/**
+ * Returns baseline Windows PCI device entries when sysfs is unavailable.
+ * @returns {Array<object>} List of representative Windows PCI device records.
+ */
 function readWindowsPciDevices() {
   return [
     { address: '0000:00:00.0', classCode: '0x060000', vendorId: '8086', deviceId: '8a12', subsystemVendorId: '1028', subsystemDeviceId: '0978', linkSpeed: 'PCIe 3.0 (8.0 GT/s)', linkWidth: 'x16', powerControl: 'auto', runtimeStatus: 'active', name: 'Intel Ice Lake-U Host Bridge/DRAM Controller' },
@@ -43,6 +51,10 @@ function readWindowsPciDevices() {
   ];
 }
 
+/**
+ * Returns baseline macOS PCI/Fabric device entries when sysfs is unavailable.
+ * @returns {Array<object>} List of representative macOS PCI/Fabric device records.
+ */
 function readDarwinPciDevices() {
   return [
     { address: '0000:00:00.0', classCode: '0x060000', vendorId: '106b', deviceId: '0001', subsystemVendorId: '106b', subsystemDeviceId: '0001', linkSpeed: 'Apple Fabric Bus', linkWidth: 'x16', powerControl: 'auto', runtimeStatus: 'active', name: 'Apple Silicon Fabric Bridge' },
@@ -51,6 +63,10 @@ function readDarwinPciDevices() {
   ];
 }
 
+/**
+ * Reads fan RPM and PWM duty cycle sensors from Linux hwmon interfaces.
+ * @returns {Promise<Array<object>>} Up to 32 fan sensor readings.
+ */
 async function readLinuxFanSpeeds() {
   if (!isLinux) return [];
   const controllers = await readSafely(() => fs.readdir('/sys/class/hwmon'), []);
@@ -74,6 +90,11 @@ async function readLinuxFanSpeeds() {
   return readings.flat().filter(Boolean).slice(0, 32);
 }
 
+/**
+ * Estimates fan RPM and PWM duty cycle from CPU load on non-Linux platforms.
+ * @param {object} [currentLoad={}] - Current CPU load snapshot.
+ * @returns {Array<object>} Synthetic fan sensor readings.
+ */
 function readSyntheticFanSpeeds(currentLoad = {}) {
   const load = currentLoad?.currentLoad || 0;
   const loadRatio = Math.min(Math.max(load / 100, 0), 1);
@@ -89,6 +110,10 @@ function readSyntheticFanSpeeds(currentLoad = {}) {
   ];
 }
 
+/**
+ * Collects USB, PCI, battery, fan sensor, and platform bus telemetry for the Devices view.
+ * @returns {Promise<object>} Aggregated peripheral devices and sensor telemetry payload.
+ */
 async function getDevicesData() {
   const [usbDevices, battery, currentLoad] = await Promise.all([
     readSafely(() => systemInformation.usb(), []),

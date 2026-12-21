@@ -5,6 +5,11 @@ import './ChatPage.css';
 
 const APP_API = process.env.REACT_APP_APP_API || 'https://go-seek-backend.onrender.com/api';
 
+/**
+ * Formats a message timestamp into a localized date-time string.
+ * @param {string|number|Date} val - Timestamp value to format.
+ * @returns {string}
+ */
 const fmtTime = (val) => {
   if (!val) return '';
   try {
@@ -14,6 +19,10 @@ const fmtTime = (val) => {
   }
 };
 
+/**
+ * Encrypted direct chat page supporting both client conversations and multi-thread admin inbox management.
+ * @param {object} props - Component props including currentUser, onOpenAuth, and onOpenAdminAuth.
+ */
 export default function ChatPage({ currentUser, onOpenAuth, onOpenAdminAuth }) {
   const isAuthenticated = authStore.isAuthenticated();
   const canUseAdminChat = authStore.hasAssetAccess('asset:chat:admin');

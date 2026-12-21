@@ -3,6 +3,9 @@ import { DataPanel, DataRow } from '../components/HardwareUI';
 import { useHardware } from '../context/HardwareContext';
 import { formatBytes } from '../lib/formatters';
 
+/**
+ * Desktop diagnostics page for configuring hardware threshold alerts, inspecting Disk SMART health, and running network latency/speed tests.
+ */
 export default function HealthAlertsPage() {
   const { hardware } = useHardware();
 

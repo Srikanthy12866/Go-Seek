@@ -3,6 +3,10 @@ import { DataPanel, DataRow } from '../components/HardwareUI';
 import { useHardware } from '../context/HardwareContext';
 import { fetchDisplayData } from '../services/displayService';
 
+/**
+ * Renders a proportional SVG layout diagram of all connected monitors within the virtual desktop bounds.
+ * @param {object} props - Component props containing the monitor overview object.
+ */
 function MultiMonitorDiagram({ overview }) {
   const monitors = overview?.monitors || [];
   const bounds = overview?.desktopBounds;
@@ -53,6 +57,9 @@ function MultiMonitorDiagram({ overview }) {
   );
 }
 
+/**
+ * Display page showing multi-monitor arrangement, physical display specs, DRM/EDID connectors, or browser viewport metrics.
+ */
 export default function DisplayPage() {
   const { hardware } = useHardware();
   const [menuData, setMenuData] = useState(null);

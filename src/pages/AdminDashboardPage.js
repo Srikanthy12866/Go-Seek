@@ -6,6 +6,11 @@ import './AdminDashboardPage.css';
 const APP_API = process.env.REACT_APP_APP_API || 'https://go-seek-backend.onrender.com/api';
 const AUTH_API = `${authStore.getAuthBaseUrl()}/api/auth`;
 
+/**
+ * Formats a timestamp value into a localized date-time string, falling back to an em dash.
+ * @param {string|number|Date} val - Timestamp value to format.
+ * @returns {string}
+ */
 const fmtTime = (val) => {
   if (!val) return '—';
   try {
@@ -15,6 +20,10 @@ const fmtTime = (val) => {
   }
 };
 
+/**
+ * Administrator command center displaying ticket analytics, connected apps, user access controls, and contact inquiries.
+ * @param {object} props - Component props including currentUser and auth/navigation callbacks.
+ */
 export default function AdminDashboardPage({ currentUser, onOpenAdminAuth, onNavigateTickets, onNavigateChat }) {
   const isAuthenticated = authStore.isAuthenticated();
   const isAdmin = authStore.isAdmin();

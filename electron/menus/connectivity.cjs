@@ -4,6 +4,10 @@ const path = require('node:path');
 const { isWindows, isLinux, isMac, readSafely, pick } = require('../platform.cjs');
 const { readConnectivityExtraTelemetry } = require('../linuxTelemetry.cjs');
 
+/**
+ * Collects network interfaces, live traffic rates, and extended interface telemetry.
+ * @returns {Promise<object>} Network interfaces, traffic stats, and dynamic telemetry.
+ */
 async function getConnectivityData() {
   const [networkInterfaces, networkStats, connectivityExtra] = await Promise.all([
     readSafely(() => systemInformation.networkInterfaces(), []),

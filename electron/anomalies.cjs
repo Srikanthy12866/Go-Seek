@@ -11,6 +11,11 @@ const MONITORED_METRICS = [
   { metric: 'fans.minRpm', minStd: 150, zThreshold: 3.0, highOnly: false, minValue: null, kind: 'cooling' },
 ];
 
+/**
+ * Computes the arithmetic mean and population standard deviation of numeric values.
+ * @param {number[]} values - Sample values.
+ * @returns {{ mean: number, std: number }} Mean and standard deviation.
+ */
 function computeStats(values) {
   const n = values.length;
   if (n < 2) return { mean: values[0] ?? 0, std: 0 };
@@ -65,6 +70,12 @@ function createAnomalyDetector({
     return item;
   };
 
+  /**
+   * Evaluates a telemetry sample against recent history for spikes, thermal throttling, and memory creep.
+   * @param {object} sample - Current telemetry sample.
+   * @param {Array<object>} [history=[]] - Prior telemetry samples.
+   * @returns {Array<object>} Newly detected anomaly records.
+   */
   function evaluate(sample, history = []) {
     if (!sample || !Number.isFinite(sample.t)) return [];
     const found = [];

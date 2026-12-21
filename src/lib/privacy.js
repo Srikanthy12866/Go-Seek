@@ -27,6 +27,14 @@ export const PRIVACY_PRESETS = {
   },
 };
 
+/**
+ * Recursively clones and redacts sensitive fields from a snapshot value according to options.
+ * @param {*} obj - Value to sanitize.
+ * @param {object} options - Redaction flags.
+ * @param {string} [parentKey=''] - Parent property name for context.
+ * @param {{redactedFields: number}} [stats] - Mutable counter tracking redacted fields.
+ * @returns {*} Sanitized copy of the input value.
+ */
 function sanitizeValue(obj, options, parentKey = '', stats = { redactedFields: 0 }) {
   if (obj == null) return obj;
   if (Array.isArray(obj)) {
@@ -68,6 +76,12 @@ function sanitizeValue(obj, options, parentKey = '', stats = { redactedFields: 0
   return out;
 }
 
+/**
+ * Produces a privacy-redacted copy of a hardware snapshot with redaction metadata.
+ * @param {object|null} snapshot - Hardware snapshot to redact.
+ * @param {string|object} [presetOrOptions='standard'] - Preset name or custom redaction options.
+ * @returns {{data: object|null, redactedFields: number}} Redacted snapshot and count of redacted fields.
+ */
 export function redactSnapshot(snapshot, presetOrOptions = 'standard') {
   if (!snapshot) return { data: null, redactedFields: 0 };
   const opts = typeof presetOrOptions === 'string'

@@ -1,11 +1,15 @@
 import { useEffect, useState } from 'react';
 import { DataPanel, DataRow } from '../components/HardwareUI';
+import TelemetryChart from '../components/TelemetryChart';
 import { useHardware } from '../context/HardwareContext';
 import { formatRate, sumRates, unavailableReading } from '../lib/formatters';
 import { fetchConnectivityData } from '../services/connectivityService';
 
+/**
+ * Connectivity page displaying live network throughput, adapter link states, PHY/offload/SR-IOV telemetry, or browser network info.
+ */
 export default function ConnectivityPage() {
-  const { hardware } = useHardware();
+  const { hardware, telemetryHistory } = useHardware();
   const [menuData, setMenuData] = useState(null);
 
   useEffect(() => {
@@ -16,13 +20,13 @@ export default function ConnectivityPage() {
     return () => { mounted = false; };
   }, []);
 
-  const activeHardware = menuData
+  const activeHardware = hardware
     ? {
+        ...(menuData || {}),
         ...hardware,
-        ...menuData,
-        dynamicTelemetry: { ...(hardware?.dynamicTelemetry || {}), ...(menuData.dynamicTelemetry || {}) },
+        dynamicTelemetry: { ...(menuData?.dynamicTelemetry || {}), ...(hardware.dynamicTelemetry || {}) },
       }
-    : hardware;
+    : menuData;
   if (!activeHardware) return null;
 
   if (activeHardware.runtime !== 'desktop') return <div className="panel-grid">
@@ -44,7 +48,20 @@ export default function ConnectivityPage() {
   const traffic = activeHardware.networkTraffic || [];
   const netExtended = activeHardware.dynamicTelemetry?.netExtended || [];
   const macAssignLabels = { 0: 'Permanent', 1: 'Random', 2: 'Stolen', 3: 'Set via userspace' };
-  return <div className="panel-grid">
+  return <div className="phase-stack">
+    <DataPanel title="Live network throughput" icon="wifi" className="full-width">
+      <TelemetryChart
+        title="External Interface RX / TX"
+        subtitle="Live 1s network stream"
+        samples={telemetryHistory.slice(-60)}
+        formatValue={(v) => formatRate(v)}
+        series={[
+          { id: 'rx', label: 'Download', color: '#06b6d4', accessor: (s) => s.net?.rxBps },
+          { id: 'tx', label: 'Upload', color: '#ec4899', accessor: (s) => s.net?.txBps },
+        ]}
+      />
+    </DataPanel>
+    <div className="panel-grid">
     <DataPanel title="Network links" icon="wifi">
       {network.length ? network.map((item, index) => <div key={`network-${index}`}>
         <DataRow label={`Adapter ${index + 1}`} value={`${item.type || 'Network'}${item.default ? ' · default route' : ''}`} />
@@ -68,5 +85,6 @@ export default function ConnectivityPage() {
     <DataPanel title="Link privacy" icon="lock">
       <div className="privacy-note"><span>IP and MAC addresses are excluded from this report.</span></div>
     </DataPanel>
+    </div>
   </div>;
 }

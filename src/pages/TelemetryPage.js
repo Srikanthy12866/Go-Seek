@@ -11,6 +11,9 @@ const TIME_WINDOWS = [
   { id: '1h', label: '1 hour', ms: 60 * 60 * 1000 },
 ];
 
+/**
+ * Desktop telemetry page plotting historical CPU, GPU, memory, disk, network, and thermal charts alongside fan and battery health.
+ */
 export default function TelemetryPage() {
   const { hardware, telemetryHistory } = useHardware();
   const [windowId, setWindowId] = useState('5m');

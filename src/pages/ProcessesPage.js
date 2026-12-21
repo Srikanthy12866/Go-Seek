@@ -3,6 +3,9 @@ import { DataPanel, DataRow } from '../components/HardwareUI';
 import { useHardware } from '../context/HardwareContext';
 import { formatBytes, formatPercent } from '../lib/formatters';
 
+/**
+ * Desktop process monitor showing live OS processes with search, state filtering, sortable resource columns, and pause control.
+ */
 export default function ProcessesPage() {
   const { hardware } = useHardware();
   const [data, setData] = useState(null);

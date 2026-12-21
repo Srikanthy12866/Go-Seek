@@ -43,6 +43,11 @@ function summarizeProcesses(snapshot = {}, totalMemBytes = null) {
   };
 }
 
+/**
+ * Fetches current OS process and memory metrics via `systeminformation` and returns a summarized snapshot.
+ * @param {object} si - Systeminformation module instance.
+ * @returns {Promise<object>} Summarized process totals and sorted process list.
+ */
 async function getProcessData(si) {
   const [snapshot, mem] = await Promise.all([
     readSafely(() => si.processes(), { list: [] }),

@@ -5,6 +5,9 @@ import { useHardware } from '../context/HardwareContext';
 import { formatMemoryBytes, formatRate, sumRates } from '../lib/formatters';
 import { fetchOverviewData } from '../services/overviewService';
 
+/**
+ * Overview dashboard summarizing CPU, memory, network, and storage throughput on desktop or a browser snapshot on web.
+ */
 export default function OverviewPage() {
   const { hardware, frequencyHistory } = useHardware();
   const [menuData, setMenuData] = useState(null);
@@ -17,7 +20,7 @@ export default function OverviewPage() {
     return () => { mounted = false; };
   }, []);
 
-  const activeHardware = menuData ? { ...hardware, ...menuData } : hardware;
+  const activeHardware = hardware ? { ...(menuData || {}), ...hardware } : menuData;
   if (!activeHardware) return null;
 
   if (activeHardware.runtime !== 'desktop') {

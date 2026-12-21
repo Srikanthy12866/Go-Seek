@@ -3,12 +3,18 @@ const path = require('node:path');
 const { isLinux, readSafely } = require('./platform.cjs');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** Reads a numeric value from a sysfs file, returning `null` if unreadable or non-finite. */
 const readNumber = (file) => readSafely(() => fs.readFile(file, 'utf8').then((v) => {
   const n = Number(v.trim());
   return Number.isFinite(n) ? n : null;
 }), null);
+/** Reads and trims a UTF-8 text value from a sysfs file, returning `null` on failure. */
 const readText = (file) => readSafely(() => fs.readFile(file, 'utf8').then((v) => v.trim()), null);
 
+/**
+ * Reads detailed battery capacity, power, voltage, and cycle metrics from Linux `/sys/class/power_supply`.
+ * @returns {Promise<object|null>} Parsed sysfs battery metrics, or `null` on non-Linux or when absent.
+ */
 async function readLinuxBatterySysfs() {
   if (!isLinux) return null;
   const supplies = await readSafely(() => fs.readdir('/sys/class/power_supply'), []);
@@ -127,6 +133,11 @@ function projectBatteryHealth(history = [], now = Date.now()) {
   };
 }
 
+/**
+ * Collects current battery health metrics, persists daily/cycle history, and computes wear projections.
+ * @param {{ si: object, store?: object }} deps - Systeminformation instance and optional state store.
+ * @returns {Promise<object>} Battery reading merged with history and wear projection.
+ */
 async function getBatteryHealth({ si, store }) {
   const [siBattery, sysfs] = await Promise.all([
     readSafely(() => si.battery(), {}),

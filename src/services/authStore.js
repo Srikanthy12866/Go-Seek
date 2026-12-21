@@ -18,6 +18,10 @@ export const CLIENT_ASSET_CATALOG = [
   'asset:tasks:client',
 ];
 
+/**
+ * Resolves the auth-service base URL from environment variables or the default endpoint.
+ * @returns {string} Base URL without trailing slashes.
+ */
 function resolveAuthBaseUrl() {
   if (process.env.REACT_APP_AUTH_URL) {
     return process.env.REACT_APP_AUTH_URL.replace(/\/+$/, '');
@@ -36,6 +40,11 @@ const STORAGE_KEYS = {
   user: 'goseek_auth_user',
 };
 
+/**
+ * Decodes the JSON payload section of a JWT without verifying its signature.
+ * @param {string|null} token - Encoded JWT string.
+ * @returns {object|null} Decoded claims object, or null if invalid.
+ */
 function decodeJwtPayload(token) {
   if (!token || typeof token !== 'string') return null;
   try {
@@ -49,6 +58,12 @@ function decodeJwtPayload(token) {
   }
 }
 
+/**
+ * Normalizes user profile fields, roles, and assetAccess permissions using user data and JWT claims.
+ * @param {object|null} user - Raw user object.
+ * @param {string|null} token - Associated access token.
+ * @returns {object|null} Normalized user record, or null if no user provided.
+ */
 function normalizeUser(user, token) {
   if (!user) return null;
   const claims = decodeJwtPayload(token);
@@ -88,6 +103,10 @@ function normalizeUser(user, token) {
   };
 }
 
+/**
+ * Reads persisted auth tokens and user profile from sessionStorage.
+ * @returns {{token: string|null, refreshToken: string|null, user: object|null}} Restored auth state.
+ */
 function readPersisted() {
   try {
     if (typeof sessionStorage === 'undefined') {
@@ -110,6 +129,10 @@ let activeAuthUser = initial.user;
 let inflightRefreshPromise = null;
 const listeners = new Set();
 
+/**
+ * Persists the active auth tokens and user profile to sessionStorage and clears legacy localStorage keys.
+ * @returns {void}
+ */
 function persistState() {
   try {
     if (typeof sessionStorage === 'undefined') return;
@@ -131,6 +154,10 @@ function persistState() {
   }
 }
 
+/**
+ * Notifies all subscribed listeners with the latest authentication and RBAC state snapshot.
+ * @returns {void}
+ */
 function emitChange() {
   const snapshot = {
     token: activeAuthToken,
@@ -152,6 +179,11 @@ function emitChange() {
   });
 }
 
+/**
+ * Safely parses a Fetch Response body as JSON, falling back to an `{ error }` object on non-JSON text.
+ * @param {Response} res - Fetch API response.
+ * @returns {Promise<object>} Parsed JSON body or error wrapper.
+ */
 async function parseJsonSafely(res) {
   const text = await res.text();
   if (!text) return {};
@@ -162,14 +194,25 @@ async function parseJsonSafely(res) {
   }
 }
 
+/**
+ * Centralized authentication, RBAC, and single-flight token-refresh store.
+ */
 export const authStore = {
+  /** @returns {string} Resolved auth-service base URL. */
   getAuthBaseUrl: () => AUTH_BASE_URL,
+  /** @returns {string|null} Active JWT access token. */
   getToken: () => activeAuthToken,
+  /** @returns {string|null} Active refresh token. */
   getRefreshToken: () => activeRefreshToken,
+  /** @returns {object|null} Normalized active user profile. */
   getUser: () => activeAuthUser,
+  /** @returns {Array<string>} Active user roles. */
   getRoles: () => activeAuthUser?.roles || [],
+  /** @returns {Array<string>} Active user per-API assetAccess permissions. */
   getAssetAccess: () => activeAuthUser?.assetAccess || [],
+  /** @returns {boolean} True when both an access token and user profile are present. */
   isAuthenticated: () => Boolean(activeAuthToken && activeAuthUser),
+  /** @returns {boolean} True if the authenticated user holds admin role or admin asset access. */
   hasAdminAccess: () => {
     if (!activeAuthToken || !activeAuthUser) return false;
     const roles = activeAuthUser.roles || [];
@@ -180,18 +223,31 @@ export const authStore = {
       assets.some((a) => a.includes(':admin'))
     );
   },
+  /** @returns {boolean} True if the authenticated user holds client role or client asset access. */
   hasClientAccess: () => {
     if (!activeAuthToken || !activeAuthUser) return false;
     const roles = activeAuthUser.roles || [];
     const assets = activeAuthUser.assetAccess || [];
     return roles.includes('CLIENT') || assets.some((a) => a.endsWith(':client'));
   },
+  /**
+   * Checks whether the authenticated user has access to a specific asset key.
+   * @param {string} asset - Asset permission identifier.
+   * @returns {boolean} True if granted.
+   */
   hasAssetAccess: (asset) => {
     if (!activeAuthToken || !activeAuthUser) return false;
     return (activeAuthUser.assetAccess || []).includes(String(asset || '').trim().toLowerCase());
   },
+  /** @returns {boolean} Alias for `hasAdminAccess()`. */
   isAdmin: () => authStore.hasAdminAccess(),
 
+  /**
+   * Updates active auth tokens and normalized user state, persisting and notifying listeners.
+   * @param {string|null} token - Access token.
+   * @param {object|null} user - User profile object.
+   * @param {string|null} [refreshToken] - Optional refresh token to update.
+   */
   setAuth: (token, user, refreshToken = undefined) => {
     activeAuthToken = token || null;
     activeAuthUser = normalizeUser(user, activeAuthToken);
@@ -202,6 +258,10 @@ export const authStore = {
     emitChange();
   },
 
+  /**
+   * Rotates the active session using the refresh token with single-flight deduplication.
+   * @returns {Promise<string|null>} New access token, or null if refresh fails.
+   */
   refreshSession: async () => {
     if (inflightRefreshPromise) return inflightRefreshPromise;
     if (!activeRefreshToken) return null;
@@ -249,6 +309,10 @@ export const authStore = {
     return inflightRefreshPromise;
   },
 
+  /**
+   * Verifies the current session against `/api/auth/me` and syncs the user profile.
+   * @returns {Promise<object|null>} Verified user profile, or null if unauthenticated.
+   */
   verifySession: async () => {
     if (!activeAuthToken) return null;
     try {
@@ -278,6 +342,13 @@ export const authStore = {
     }
   },
 
+  /**
+   * Updates a user's roles and assetAccess permissions via the admin API.
+   * @param {string|number} userId - Target user ID.
+   * @param {Array<string>} roles - Updated roles list.
+   * @param {Array<string>} assetAccess - Updated asset permissions list.
+   * @returns {Promise<object>} Updated user access response payload.
+   */
   updateUserAccess: async (userId, roles, assetAccess) => {
     const res = await authStore.authorizedFetch(`${AUTH_BASE_URL}/api/auth/admin/users/${userId}/access`, {
       method: 'PATCH',
@@ -298,6 +369,10 @@ export const authStore = {
     return data;
   },
 
+  /**
+   * Clears local auth state and sends a best-effort logout revocation request.
+   * @returns {Promise<void>}
+   */
   logout: async () => {
     const tokenToRevoke = activeAuthToken;
     authStore.clearAuth();
@@ -316,6 +391,12 @@ export const authStore = {
     }
   },
 
+  /**
+   * Performs a fetch with the active Bearer token and retries once after refreshing on 401.
+   * @param {string} url - Request URL.
+   * @param {RequestInit} [options={}] - Fetch options.
+   * @returns {Promise<Response>} Fetch response.
+   */
   authorizedFetch: async (url, options = {}) => {
     const execute = (token) => {
       const headers = new Headers(options.headers || {});
@@ -336,6 +417,10 @@ export const authStore = {
     return response;
   },
 
+  /**
+   * Clears all in-memory and persisted authentication state and notifies subscribers.
+   * @returns {void}
+   */
   clearAuth: () => {
     activeAuthToken = null;
     activeRefreshToken = null;
@@ -344,8 +429,14 @@ export const authStore = {
     emitChange();
   },
 
+  /** @returns {object|null} Decoded JWT claims for the active access token. */
   decodeTokenClaims: () => decodeJwtPayload(activeAuthToken),
 
+  /**
+   * Subscribes a listener to auth state changes.
+   * @param {Function} listener - Callback invoked with the updated auth snapshot.
+   * @returns {Function} Unsubscribe function.
+   */
   subscribe: (listener) => {
     listeners.add(listener);
     return () => listeners.delete(listener);

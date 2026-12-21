@@ -2,6 +2,10 @@ const systemInformation = require('systeminformation');
 const os = require('node:os');
 const { isWindows, isLinux, isMac, readSafely, pick } = require('../platform.cjs');
 
+/**
+ * Collects high-level CPU, memory, network, and storage I/O metrics for the Overview dashboard.
+ * @returns {Promise<object>} Summary snapshot of system identity and live utilization.
+ */
 async function getOverviewData() {
   const [cpu, currentSpeed, currentLoad, memory, network, networkTraffic, storageIO, osInfo] = await Promise.all([
     readSafely(() => systemInformation.cpu(), {}),

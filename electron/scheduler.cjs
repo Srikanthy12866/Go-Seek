@@ -10,6 +10,11 @@ const DEFAULT_SCHEDULE_CONFIG = {
   maxReports: 30,
 };
 
+/**
+ * Validates and clamps a user-supplied report schedule configuration.
+ * @param {object} [input={}] - Raw schedule configuration.
+ * @returns {object} Normalized schedule configuration.
+ */
 function normalizeScheduleConfig(input = {}) {
   return {
     enabled: Boolean(input.enabled),
@@ -20,6 +25,11 @@ function normalizeScheduleConfig(input = {}) {
   };
 }
 
+/**
+ * Renders a redacted hardware snapshot into a human-readable Markdown diagnostic report.
+ * @param {object} snapshot - Hardware snapshot object.
+ * @returns {string} Markdown report content.
+ */
 function formatMarkdownReport(snapshot) {
   const lines = [
     '# Go Seek Diagnostic Report',
@@ -69,9 +79,10 @@ function createReportScheduler({
   const getConfig = () => normalizeScheduleConfig(store.get('reportSchedule', DEFAULT_SCHEDULE_CONFIG));
 
   const ensureDir = () => {
-    fs.mkdirSync(reportsDir, { recursive: true });
+    fs.mkdirSync(reportsDir, { recursive: true, mode: 0o700 });
   };
 
+  /** Lists saved diagnostic reports in `reportsDir` sorted newest first. */
   function listReports() {
     try {
       if (!fs.existsSync(reportsDir)) return [];
@@ -95,6 +106,7 @@ function createReportScheduler({
     }
   }
 
+  /** Deletes oldest saved reports beyond `maxReports`. */
   function pruneReports(maxReports) {
     const reports = listReports();
     if (reports.length <= maxReports) return;
@@ -103,6 +115,7 @@ function createReportScheduler({
     });
   }
 
+  /** Captures, redacts, and writes a diagnostic report immediately, then prunes old reports. */
   async function runNow(overrideConfig = null) {
     const config = overrideConfig ? normalizeScheduleConfig({ ...getConfig(), ...overrideConfig }) : getConfig();
     ensureDir();
@@ -116,7 +129,7 @@ function createReportScheduler({
       ? formatMarkdownReport(redacted)
       : JSON.stringify(redacted, null, 2);
 
-    fs.writeFileSync(fullPath, content, 'utf8');
+    fs.writeFileSync(fullPath, content, { encoding: 'utf8', mode: 0o600 });
     pruneReports(config.maxReports);
 
     const meta = {
@@ -132,6 +145,7 @@ function createReportScheduler({
     return meta;
   }
 
+  /** Reads a saved diagnostic report file by basename, returning `null` if invalid or missing. */
   function readReport(filename) {
     const safeName = path.basename(String(filename || ''));
     if (!safeName.startsWith('goseek-report-')) return null;
@@ -144,6 +158,7 @@ function createReportScheduler({
     };
   }
 
+  /** Deletes a saved diagnostic report file by basename, returning `true` if removed. */
   function deleteReport(filename) {
     const safeName = path.basename(String(filename || ''));
     if (!safeName.startsWith('goseek-report-')) return false;
@@ -153,6 +168,7 @@ function createReportScheduler({
     return true;
   }
 
+  /** Resets the recurring report interval timer based on the current schedule configuration. */
   function reschedule() {
     if (timer) { clearInterval(timer); timer = null; }
     const config = getConfig();
@@ -163,6 +179,7 @@ function createReportScheduler({
     if (typeof timer.unref === 'function') timer.unref();
   }
 
+  /** Saves a normalized schedule configuration and restarts the timer. */
   function setConfig(next) {
     const normalized = normalizeScheduleConfig(next);
     store.set('reportSchedule', normalized);

@@ -3,6 +3,9 @@ import { DataPanel, DataRow } from '../components/HardwareUI';
 import { useHardware } from '../context/HardwareContext';
 import { fetchEnvironmentData } from '../services/environmentService';
 
+/**
+ * Environment page summarizing OS/platform details in desktop mode or browser capabilities and privacy context in web mode.
+ */
 export default function EnvironmentPage() {
   const { hardware } = useHardware();
   const [menuData, setMenuData] = useState(null);

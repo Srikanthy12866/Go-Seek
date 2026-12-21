@@ -5,6 +5,10 @@ import './TicketsPage.css';
 
 const APP_API = process.env.REACT_APP_APP_API || 'https://go-seek-backend.onrender.com/api';
 
+/**
+ * Issue ticketing page displaying admin-pinned Top Issues, user-raised tickets, and admin status/highlight management controls.
+ * @param {object} props - Component props including currentUser and modal trigger callbacks.
+ */
 export default function TicketsPage({ currentUser, onOpenAuth, onOpenAdminAuth, onOpenTicket }) {
   const isAuthenticated = authStore.isAuthenticated();
   const isAdmin = authStore.isAdmin();

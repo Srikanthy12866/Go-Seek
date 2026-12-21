@@ -4,6 +4,9 @@ import { useHardware } from '../context/HardwareContext';
 import { formatCapacity, formatOptional } from '../lib/formatters';
 import { fetchBoardData } from '../services/boardService';
 
+/**
+ * Desktop-only page presenting mainboard, BIOS/UEFI firmware, platform security/BMC, and GPU PCIe interface details.
+ */
 export default function BoardPage() {
   const { hardware } = useHardware();
   const [menuData, setMenuData] = useState(null);

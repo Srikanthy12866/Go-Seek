@@ -1,3 +1,7 @@
+/**
+ * Fetches monitor, DRM connector, and audio telemetry via Electron IPC, snapshot, or browser fallback.
+ * @returns {Promise<object>} Display telemetry payload with runtime metadata.
+ */
 export async function fetchDisplayData() {
   if (window.deviceHardware?.getDisplay) {
     try {

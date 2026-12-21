@@ -23,6 +23,12 @@ const METRIC_CATALOG = [
   { metric: 'fans.maxRpm', label: 'Fastest fan', unit: 'RPM', kind: 'rpm' },
 ];
 
+/**
+ * Extracts a finite numeric metric value from a telemetry sample using a dotted path or `plugin:` key.
+ * @param {object} sample - Telemetry sample object.
+ * @param {string} metric - Metric path (e.g. `'cpu.load'` or `'plugin:id/sensor'`).
+ * @returns {number|null} Finite numeric value, or `null` if unavailable.
+ */
 function getMetricValue(sample, metric) {
   if (!sample || !metric) return null;
   if (metric.startsWith('plugin:')) {

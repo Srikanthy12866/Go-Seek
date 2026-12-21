@@ -57,6 +57,13 @@ function tcpProbe(host, port, timeoutMs = 2000) {
   });
 }
 
+/**
+ * Executes an OS `ping` probe against a host and parses per-reply round-trip times.
+ * @param {string} host - Target hostname or IP address.
+ * @param {number} count - Number of echo requests.
+ * @param {number} timeoutMs - Per-probe timeout in milliseconds.
+ * @returns {Promise<Array<number|null>|null>} Latency samples in ms, or `null` if `ping` is unavailable.
+ */
 async function icmpProbe(host, count, timeoutMs) {
   const args = isWindows
     ? ['-n', String(count), '-w', String(timeoutMs), host]
@@ -73,6 +80,11 @@ async function icmpProbe(host, count, timeoutMs) {
   }
 }
 
+/**
+ * Runs ICMP or TCP latency probes against configured targets (plus optional gateway) and summarizes statistics.
+ * @param {object} [options={}] - Targets, probe count, timeout, method, gateway, and progress callback.
+ * @returns {Promise<object>} Latency test report containing per-target statistics.
+ */
 async function runLatencyTest({ targets = DEFAULT_TARGETS, count = 10, timeoutMs = 2000, method = 'auto', gateway = null, onProgress = () => {} } = {}) {
   const list = [...targets];
   if (gateway && SAFE_HOST.test(gateway)) list.unshift({ label: 'Default gateway', host: gateway, port: 53 });
@@ -100,6 +112,13 @@ async function runLatencyTest({ targets = DEFAULT_TARGETS, count = 10, timeoutMs
   return { type: 'latency', t: Date.now(), results };
 }
 
+/**
+ * Streams a download payload from the speed-test host to measure download throughput.
+ * @param {number} bytes - Number of bytes to request.
+ * @param {number} timeoutMs - Request timeout in milliseconds.
+ * @param {Function} [onProgress] - Optional progress callback.
+ * @returns {Promise<{ bytes?: number, seconds?: number, error?: string }>} Transfer result.
+ */
 function measureDownload(bytes, timeoutMs, onProgress) {
   return new Promise((resolve) => {
     const start = Date.now();
@@ -119,6 +138,13 @@ function measureDownload(bytes, timeoutMs, onProgress) {
   });
 }
 
+/**
+ * Streams an upload payload to the speed-test host to measure upload throughput.
+ * @param {number} bytes - Number of bytes to upload.
+ * @param {number} timeoutMs - Request timeout in milliseconds.
+ * @param {Function} [onProgress] - Optional progress callback.
+ * @returns {Promise<{ bytes?: number, seconds?: number, error?: string }>} Transfer result.
+ */
 function measureUpload(bytes, timeoutMs, onProgress) {
   return new Promise((resolve) => {
     const payload = Buffer.alloc(bytes, 0x61);
@@ -145,6 +171,7 @@ function measureUpload(bytes, timeoutMs, onProgress) {
   });
 }
 
+/** Converts a byte-transfer timing result into megabits per second (Mbps). */
 const toMbps = (r) => (r && r.bytes && r.seconds > 0 ? Number(((r.bytes * 8) / r.seconds / 1e6).toFixed(2)) : null);
 
 /** Throughput test against Cloudflare's public speed-test endpoints. Runs only on demand. */

@@ -24,6 +24,12 @@ const OPERATORS = {
   '<=': (v, t) => v <= t,
 };
 
+/**
+ * Resolves a human-readable display label for a telemetry metric or plugin sensor.
+ * @param {string} metric - Metric identifier.
+ * @param {Array<object>} [pluginSensors=[]] - Registered plugin sensor descriptors.
+ * @returns {string} Display label or the raw metric id.
+ */
 function metricLabel(metric, pluginSensors = []) {
   const known = METRIC_CATALOG.find((m) => m.metric === metric);
   if (known) return known.label;
@@ -31,6 +37,12 @@ function metricLabel(metric, pluginSensors = []) {
   return plugin ? plugin.label : metric;
 }
 
+/**
+ * Resolves the display unit string for a telemetry metric or plugin sensor.
+ * @param {string} metric - Metric identifier.
+ * @param {Array<object>} [pluginSensors=[]] - Registered plugin sensor descriptors.
+ * @returns {string} Unit string (e.g. `'%'`, `'°C'`, `'B/s'`) or empty string.
+ */
 function metricUnit(metric, pluginSensors = []) {
   const known = METRIC_CATALOG.find((m) => m.metric === metric);
   if (known) return known.unit;
@@ -67,6 +79,7 @@ function normalizeAlertConfig(input = {}) {
 function createAlertEngine({ getConfig, getPluginSensors = () => [] }) {
   const state = new Map(); // ruleId -> { breachSince, active, lastFiredAt }
 
+  /** Builds the combined list of user-configured and auto-generated plugin alert rules. */
   function rulesFor(config) {
     const pluginRules = [];
     getPluginSensors().forEach((sensor) => {
@@ -76,6 +89,7 @@ function createAlertEngine({ getConfig, getPluginSensors = () => [] }) {
     return [...config.rules, ...pluginRules];
   }
 
+  /** Evaluates all active alert rules against a telemetry sample and returns fired/resolved events. */
   function evaluate(sample) {
     const config = getConfig();
     if (!config.enabled || !sample) return [];
@@ -134,6 +148,7 @@ function createAlertEngine({ getConfig, getPluginSensors = () => [] }) {
     return events;
   }
 
+  /** Returns currently active (breaching) alerts with their breach start timestamps. */
   function activeAlerts() {
     return [...state.entries()].filter(([, s]) => s.active).map(([ruleId, s]) => ({ ruleId, since: s.breachSince }));
   }
@@ -141,6 +156,12 @@ function createAlertEngine({ getConfig, getPluginSensors = () => [] }) {
   return { evaluate, activeAlerts };
 }
 
+/**
+ * Formats a numeric metric value with its unit for display in alert messages.
+ * @param {number} value - Numeric metric value.
+ * @param {string} unit - Unit string (e.g. `'B/s'`, `'%'`, `'°C'`).
+ * @returns {string} Formatted value string.
+ */
 function formatValue(value, unit) {
   if (!Number.isFinite(value)) return String(value);
   if (unit === 'B/s') {

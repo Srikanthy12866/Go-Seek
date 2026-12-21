@@ -3,6 +3,10 @@ const fs = require('node:fs/promises');
 const { isWindows, isLinux, isMac, readSafely, pick } = require('../platform.cjs');
 const { readMemoryDynamicTelemetry } = require('../linuxTelemetry.cjs');
 
+/**
+ * Collects system memory capacity, DIMM layout, NUMA nodes, and hugepage/VM telemetry.
+ * @returns {Promise<object>} Memory module specifications and dynamic memory telemetry payload.
+ */
 async function getMemoryData() {
   const [memory, memoryLayout, meminfoText, thpText, numaText, memoryDynamicTelemetry] = await Promise.all([
     readSafely(() => systemInformation.mem(), {}),

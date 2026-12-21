@@ -5,6 +5,9 @@ import { compareSnapshots } from '../lib/compareSnapshots';
 import { PRIVACY_PRESETS, redactSnapshot } from '../lib/privacy';
 import { formatBytes } from '../lib/formatters';
 
+/**
+ * Reports and comparison page for scheduled diagnostic snapshots, privacy-redacted report sharing, and side-by-side device diffs.
+ */
 export default function ReportsComparePage() {
   const { hardware } = useHardware();
 

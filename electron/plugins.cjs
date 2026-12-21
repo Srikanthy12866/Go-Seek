@@ -35,6 +35,11 @@ function validatePluginManifest(manifest) {
   return { valid: true };
 }
 
+/**
+ * Reads a built-in OS sensor metric (`loadavg1m`, `loadavg5m`, `loadavg15m`, `uptimeHours`, or `freeMemPercent`).
+ * @param {string} builtinName - Built-in sensor identifier.
+ * @returns {number|null} Current numeric reading, or `null` if unknown.
+ */
 function readBuiltinSensor(builtinName) {
   switch (builtinName) {
     case 'loadavg1m': return Number(os.loadavg()[0].toFixed(2));
@@ -49,6 +54,11 @@ function readBuiltinSensor(builtinName) {
   }
 }
 
+/**
+ * Evaluates a single declarative sensor definition (`builtin`, `file`, or `json-file`) and applies scale/offset.
+ * @param {object} sensor - Sensor descriptor from a plugin manifest.
+ * @returns {Promise<number|null>} Scaled numeric value, or `null` if unreadable.
+ */
 async function evaluateSensor(sensor) {
   let rawValue = null;
   if (sensor.kind === 'builtin') {
@@ -88,16 +98,23 @@ const SAMPLE_PLUGIN_MANIFEST = {
   ],
 };
 
+/**
+ * Creates a declarative JSON sensor plugin manager backed by a directory and state store.
+ * @param {{ pluginsDir: string, store: object }} deps - Plugin manifest directory and state store.
+ * @returns {object} Plugin lifecycle and sensor evaluation API.
+ */
 function createPluginManager({ pluginsDir, store }) {
   let plugins = [];
   let latestReadings = {}; // `${pluginId}/${sensorId}` -> { value, error, updatedAt }
 
   const getDisabledSet = () => new Set(store.get('disabledPlugins', []));
 
+  /** Ensures the plugins directory exists on disk. */
   function ensureDir() {
     fs.mkdirSync(pluginsDir, { recursive: true });
   }
 
+  /** Scans `pluginsDir`, validates all manifests, and reloads the active plugin list. */
   function loadAll() {
     ensureDir();
     const disabled = getDisabledSet();
@@ -133,6 +150,7 @@ function createPluginManager({ pluginsDir, store }) {
     return listPlugins();
   }
 
+  /** Validates and writes a plugin manifest to disk, then reloads all plugins. */
   function installPlugin(manifest) {
     const check = validatePluginManifest(manifest);
     if (!check.valid) throw new Error(check.error);
@@ -142,6 +160,7 @@ function createPluginManager({ pluginsDir, store }) {
     return loadAll();
   }
 
+  /** Removes an installed plugin manifest by id and reloads all plugins. */
   function removePlugin(pluginId) {
     if (!SAFE_ID.test(String(pluginId || ''))) return false;
     const filePath = path.join(pluginsDir, `${pluginId}.json`);
@@ -153,6 +172,7 @@ function createPluginManager({ pluginsDir, store }) {
     return false;
   }
 
+  /** Persists a plugin's enabled/disabled state in the store and reloads all plugins. */
   function setPluginEnabled(pluginId, enabled) {
     const disabled = getDisabledSet();
     if (enabled) disabled.delete(pluginId);
@@ -161,6 +181,7 @@ function createPluginManager({ pluginsDir, store }) {
     return loadAll();
   }
 
+  /** Returns flattened sensor descriptors for all valid, enabled plugins. */
   function getSensorCatalog() {
     const sensors = [];
     for (const plugin of plugins) {
@@ -180,6 +201,7 @@ function createPluginManager({ pluginsDir, store }) {
     return sensors;
   }
 
+  /** Evaluates all enabled plugin sensors and returns a map of `"pluginId/sensorId"` to numeric value. */
   async function readAllSensors() {
     const numericMap = {};
     const now = Date.now();
@@ -199,6 +221,7 @@ function createPluginManager({ pluginsDir, store }) {
     return numericMap;
   }
 
+  /** Returns serializable metadata and latest sensor readings for all discovered plugins. */
   function listPlugins() {
     return plugins.map((p) => ({
       id: p.id,

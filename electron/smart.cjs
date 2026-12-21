@@ -71,6 +71,10 @@ function assessSmart(disk = {}) {
   return { assessment, reasons };
 }
 
+/**
+ * Reads NVMe controller model names and hwmon temperatures from Linux `/sys/class/nvme`.
+ * @returns {Promise<Array<object>>} NVMe sysfs entries, or `[]` on non-Linux.
+ */
 async function readLinuxNvmeSysfs() {
   if (!isLinux) return [];
   const controllers = await readSafely(() => fs.readdir('/sys/class/nvme'), []);
@@ -94,6 +98,11 @@ async function readLinuxNvmeSysfs() {
   }));
 }
 
+/**
+ * Invokes `smartctl -j -a` on a validated block device path and returns parsed JSON or an error descriptor.
+ * @param {string} device - Block device path (e.g. `/dev/nvme0n1`).
+ * @returns {Promise<{ json?: object, error?: string, missingTool?: boolean }>} Command result.
+ */
 async function trySmartctl(device) {
   if (!SAFE_DEVICE.test(device)) return { error: 'Unsupported device path' };
   try {
@@ -115,6 +124,10 @@ async function trySmartctl(device) {
   }
 }
 
+/**
+ * Queries Windows `Get-StorageReliabilityCounter` via PowerShell for per-disk wear and temperature metrics.
+ * @returns {Promise<Array<object>>} Reliability records, or `[]` on non-Windows or error.
+ */
 async function readWindowsReliability() {
   if (!isWindows) return [];
   const script = 'Get-PhysicalDisk | ForEach-Object { $r = $_ | Get-StorageReliabilityCounter -ErrorAction SilentlyContinue; [pscustomobject]@{ DeviceId=$_.DeviceId; FriendlyName=$_.FriendlyName; HealthStatus=[string]$_.HealthStatus; MediaType=[string]$_.MediaType; Temperature=$r.Temperature; Wear=$r.Wear; PowerOnHours=$r.PowerOnHours; ReadErrorsUncorrected=$r.ReadErrorsUncorrected; StartStopCycleCount=$r.StartStopCycleCount } } | ConvertTo-Json -Compress';

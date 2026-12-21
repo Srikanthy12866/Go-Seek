@@ -2,6 +2,10 @@ import React, { useMemo, useState } from 'react';
 import { PRIVACY_PRESETS, redactSnapshot } from '../lib/privacy';
 import './ReportExportModal.css';
 
+/**
+ * Modal for exporting or copying hardware diagnostics reports as printable HTML/PDF or JSON with privacy redaction.
+ * @param {{ isOpen: boolean, onClose: Function, hardware: Object }} props
+ */
 export default function ReportExportModal({ isOpen, onClose, hardware }) {
   const [format, setFormat] = useState('pdf'); // 'pdf' | 'json'
   const [privacyPreset, setPrivacyPreset] = useState('standard');

@@ -1,11 +1,21 @@
 import { formatBytes, formatFrequency, formatPercent } from './formatters';
 
+/**
+ * Sums the total physical disk capacity in bytes for a snapshot.
+ * @param {object} snapshot - Hardware snapshot.
+ * @returns {number|null} Total bytes across all disks, or null if none reported.
+ */
 function getDiskTotalBytes(snapshot) {
   const disks = snapshot?.storage?.disks || [];
   const total = disks.reduce((sum, d) => sum + (Number.isFinite(d.size) ? d.size : 0), 0);
   return total > 0 ? total : null;
 }
 
+/**
+ * Formats a comma-separated summary of GPU models from a snapshot.
+ * @param {object} snapshot - Hardware snapshot.
+ * @returns {string} GPU summary string or 'Not reported'.
+ */
 function summarizeGpu(snapshot) {
   const gpus = snapshot?.graphics;
   if (Array.isArray(gpus) && gpus.length) {
@@ -15,6 +25,11 @@ function summarizeGpu(snapshot) {
   return 'Not reported';
 }
 
+/**
+ * Formats a summary of connected displays with resolution and refresh rate.
+ * @param {object} snapshot - Hardware snapshot.
+ * @returns {string} Display summary string or 'Not reported'.
+ */
 function summarizeDisplays(snapshot) {
   const displays = snapshot?.display;
   if (Array.isArray(displays) && displays.length) {
@@ -28,6 +43,14 @@ function summarizeDisplays(snapshot) {
   return snapshot?.screen || 'Not reported';
 }
 
+/**
+ * Formats the signed numeric difference between two values with an optional unit.
+ * @param {number} a - Baseline value.
+ * @param {number} b - Comparison value.
+ * @param {string} [unit=''] - Suffix unit string.
+ * @param {number} [digits=1] - Decimal precision.
+ * @returns {string|null} Formatted delta string, 'Same', or null if inputs are non-finite.
+ */
 function numericDelta(a, b, unit = '', digits = 1) {
   if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
   const diff = b - a;

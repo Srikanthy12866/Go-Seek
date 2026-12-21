@@ -17,13 +17,15 @@ function createStore(filePath, { debounceMs = 400 } = {}) {
     data = {};
   }
 
+  /** Atomically persists the in-memory store object to disk via a temporary file rename. */
   const flush = () => {
     timer = null;
     try {
-      fs.mkdirSync(path.dirname(filePath), { recursive: true });
+      fs.mkdirSync(path.dirname(filePath), { recursive: true, mode: 0o700 });
       const tmp = `${filePath}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
+      fs.writeFileSync(tmp, JSON.stringify(data, null, 2), { mode: 0o600 });
       fs.renameSync(tmp, filePath);
+      try { fs.chmodSync(filePath, 0o600); } catch (_) {}
     } catch (_) {
       // Persistence is best effort; monitoring keeps working in memory.
     }

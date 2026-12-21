@@ -21,6 +21,9 @@ const STARTER_MANIFEST = JSON.stringify({
   ],
 }, null, 2);
 
+/**
+ * Desktop page for statistical hardware anomaly detection and managing custom JSON-based sensor plugins.
+ */
 export default function IntelligencePluginsPage() {
   const { hardware, setAnomalyCount } = useHardware();
   const [anomalySummary, setAnomalySummary] = useState(null);

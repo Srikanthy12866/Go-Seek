@@ -1,3 +1,7 @@
+/**
+ * Fetches SoC, CPU, cache, and GPU telemetry via Electron IPC, snapshot, or browser fallback.
+ * @returns {Promise<object>} Compute telemetry payload with runtime metadata.
+ */
 export async function fetchComputeData() {
   if (window.deviceHardware?.getCompute) {
     try {

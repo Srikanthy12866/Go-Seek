@@ -1,11 +1,15 @@
 import { useEffect, useState } from 'react';
 import { DataPanel, DataRow } from '../components/HardwareUI';
+import TelemetryChart from '../components/TelemetryChart';
 import { useHardware } from '../context/HardwareContext';
-import { formatBytes, unavailableReading } from '../lib/formatters';
+import { formatBytes, formatRate, unavailableReading } from '../lib/formatters';
 import { fetchStorageData } from '../services/storageService';
 
+/**
+ * Desktop storage page presenting live block I/O throughput, physical drives, filesystem capacity, and NVMe/queue telemetry.
+ */
 export default function StoragePage() {
-  const { hardware } = useHardware();
+  const { hardware, telemetryHistory } = useHardware();
   const [menuData, setMenuData] = useState(null);
 
   useEffect(() => {
@@ -16,19 +20,34 @@ export default function StoragePage() {
     return () => { mounted = false; };
   }, []);
 
-  const activeHardware = menuData
+  const activeHardware = hardware
     ? {
+        ...(menuData || {}),
         ...hardware,
-        ...menuData,
-        dynamicTelemetry: { ...(hardware?.dynamicTelemetry || {}), ...(menuData.dynamicTelemetry || {}) },
+        storage: { ...(menuData?.storage || {}), ...(hardware.storage || {}) },
+        storageIO: { ...(menuData?.storageIO || {}), ...(hardware.storageIO || {}) },
+        dynamicTelemetry: { ...(menuData?.dynamicTelemetry || {}), ...(hardware.dynamicTelemetry || {}) },
       }
-    : hardware;
+    : menuData;
   if (!activeHardware) return null;
   if (activeHardware.runtime !== 'desktop') return <DataPanel title="Storage" icon="chip"><DataRow label="Access" value="Physical storage details require the desktop app." /></DataPanel>;
 
   const storage = activeHardware.storage || {};
   const nvmeHealth = activeHardware.dynamicTelemetry?.nvmeHealth || [];
-  return <div className="panel-grid">
+  return <div className="phase-stack">
+    <DataPanel title="Live disk I/O throughput" icon="chip" className="full-width">
+      <TelemetryChart
+        title="Storage Read / Write Rate"
+        subtitle="Live block I/O stream"
+        samples={telemetryHistory.slice(-60)}
+        formatValue={(v) => formatRate(v)}
+        series={[
+          { id: 'read', label: 'Read', color: '#22c55e', accessor: (s) => s.disk?.readBps },
+          { id: 'write', label: 'Write', color: '#f97316', accessor: (s) => s.disk?.writeBps },
+        ]}
+      />
+    </DataPanel>
+    <div className="panel-grid">
     <DataPanel title="Physical storage" icon="chip">
       {storage.disks?.length ? storage.disks.map((disk, index) => <div key={`disk-${index}`}>
         <DataRow label={`Drive ${index + 1}`} value={`${disk.vendor || ''} ${disk.name || disk.type || 'Storage device'}`.trim()} />
@@ -57,5 +76,6 @@ export default function StoragePage() {
       <DataRow label="Solid state device rotational flag" value={activeHardware.dynamicTelemetry?.blockQueues?.length ? activeHardware.dynamicTelemetry.blockQueues.map(b => `${b.device}: ${b.rotational === 0 ? '0 (non-rotational)' : b.rotational === 1 ? '1 (rotational)' : unavailableReading}`).join(' · ') : unavailableReading} />
       <DataRow label="Hardware sector & block geometry" value={activeHardware.dynamicTelemetry?.blockQueues?.length ? activeHardware.dynamicTelemetry.blockQueues.map(b => `${b.device}: ${b.physicalBlockSize ?? 'N/A'}B physical / ${b.logicalBlockSize ?? 'N/A'}B logical`).join(' · ') : unavailableReading} />
     </DataPanel>
+    </div>
   </div>;
 }

@@ -50,8 +50,18 @@ const diagnosticFeatureCatalog = [
 
 const hiddenKeys = new Set(['capturedAt', 'updatedAt', 'userAgent']);
 
+/**
+ * Normalizes a string to lowercase alphanumeric characters for fuzzy matching.
+ * @param {*} value - Input value.
+ * @returns {string} Normalized alphanumeric string.
+ */
 const normalize = (value) => String(value).toLocaleLowerCase().replace(/[^a-z0-9]/g, '');
 
+/**
+ * Formats a nested snapshot key path into a human-readable slash-separated label.
+ * @param {Array<string>} parts - Property path segments.
+ * @returns {string} Formatted label.
+ */
 const formatLabel = (parts) => parts.map((part) => {
   if (/^\d+$/.test(part)) return `#${Number(part) + 1}`;
   return part
@@ -61,12 +71,24 @@ const formatLabel = (parts) => parts.map((part) => {
     .replace(/^./, character => character.toUpperCase());
 }).join(' / ');
 
+/**
+ * Formats a leaf snapshot value into a display string for search results.
+ * @param {*} value - Leaf value.
+ * @returns {string} Human-readable value string.
+ */
 const formatValue = (value) => {
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
   if (Array.isArray(value)) return value.join(', ');
   return String(value);
 };
 
+/**
+ * Searches hardware snapshot fields and diagnostic features matching a query string.
+ * @param {object|null} snapshot - Current hardware snapshot.
+ * @param {string} query - User search text.
+ * @param {number} [limit=10] - Maximum number of matches to return.
+ * @returns {Array<{key: string, label: string, value: string, route: string}>} Matching search results.
+ */
 export function searchParameters(snapshot, query, limit = 10) {
   const search = normalize(query.trim());
   if (!snapshot || !search) return [];

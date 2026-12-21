@@ -1906,3 +1906,17 @@ html.a11y-enhanced-focus *:focus-visible {
   outline: 3px solid #facc15 !important;
   outline-offset: 2px !important;
 }
+
+.chart-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  color: #34d399;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+}

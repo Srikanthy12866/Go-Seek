@@ -27,6 +27,13 @@ const PRIVACY_PRESETS = {
   },
 };
 
+/**
+ * Recursively clones and redacts sensitive fields from a snapshot value according to privacy options.
+ * @param {*} obj - Value to sanitize.
+ * @param {object} options - Redaction flags (`redactIdentifiers`, `redactNetwork`, `redactProcesses`, `redactStorageSerials`).
+ * @param {string} [parentKey=''] - Enclosing property name for context-aware redaction.
+ * @returns {*} Sanitized copy of the input value.
+ */
 function sanitizeValue(obj, options, parentKey = '') {
   if (obj == null) return obj;
   if (Array.isArray(obj)) {

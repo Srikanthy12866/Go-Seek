@@ -2,6 +2,10 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { isLinux, readSafely } = require('./platform.cjs');
 
+/**
+ * Reads static Linux compute capabilities (NPU accelerators, NVIDIA MIG slices, MSR access).
+ * @returns {Promise<object>} Static compute telemetry or `{}` on non-Linux.
+ */
 async function readComputeStaticTelemetry() {
   if (!isLinux) return {};
 
@@ -18,6 +22,10 @@ async function readComputeStaticTelemetry() {
   };
 }
 
+/**
+ * Reads dynamic Linux compute telemetry (cpuidle states, Intel RAPL energy, thermal zones, hwmon, GPU DRM).
+ * @returns {Promise<object>} Dynamic compute telemetry or `{}` on non-Linux.
+ */
 async function readComputeDynamicTelemetry() {
   if (!isLinux) return {};
 
@@ -136,6 +144,10 @@ async function readComputeDynamicTelemetry() {
   };
 }
 
+/**
+ * Reads static Linux device telemetry (USB root hubs/speeds, Thunderbolt, RTC, chassis intrusion sensors).
+ * @returns {Promise<object>} Static device telemetry or `{}` on non-Linux.
+ */
 async function readDevicesStaticTelemetry() {
   if (!isLinux) return {};
 
@@ -200,6 +212,11 @@ async function readDevicesStaticTelemetry() {
   };
 }
 
+/**
+ * Reads dynamic Linux PCIe telemetry (AER error summary, PCIe capabilities, active hardware IRQs).
+ * @param {Array<object>} [pciDevices=[]] - PCI device inventory entries containing AER counters.
+ * @returns {Promise<object>} Dynamic device telemetry or `{}` on non-Linux.
+ */
 async function readDevicesDynamicTelemetry(pciDevices = []) {
   if (!isLinux) return {};
 
@@ -255,6 +272,10 @@ async function readDevicesDynamicTelemetry(pciDevices = []) {
   };
 }
 
+/**
+ * Reads dynamic Linux memory telemetry (EDAC ECC counters and per-CPU TLB shootdowns).
+ * @returns {Promise<object>} Dynamic memory telemetry or `{}` on non-Linux.
+ */
 async function readMemoryDynamicTelemetry() {
   if (!isLinux) return {};
 
@@ -287,6 +308,10 @@ async function readMemoryDynamicTelemetry() {
   };
 }
 
+/**
+ * Reads extra Linux NVMe controller health attributes from `/sys/class/nvme`.
+ * @returns {Promise<object>} NVMe health telemetry or `{}` on non-Linux.
+ */
 async function readStorageExtraTelemetry() {
   if (!isLinux) return {};
 
@@ -313,6 +338,10 @@ async function readStorageExtraTelemetry() {
   return { nvmeHealth };
 }
 
+/**
+ * Reads extra Linux network interface offload features and SFP/EEPROM presence from `/sys/class/net`.
+ * @returns {Promise<object>} Connectivity feature telemetry or `{}` on non-Linux.
+ */
 async function readConnectivityExtraTelemetry() {
   if (!isLinux) return {};
 

@@ -29,17 +29,38 @@ import ShortcutsModal from './components/ShortcutsModal';
 import { authStore } from './services/authStore';
 import './App.css';
 
-const hardwareSections = [
-  { id: 'overview', label: 'Overview', icon: 'grid' },
-  { id: 'compute', label: 'Compute & graphics', icon: 'chip' },
-  { id: 'applications', label: 'Applications', icon: 'grid' },
-  { id: 'memory', label: 'Memory', icon: 'chip' },
-  { id: 'board', label: 'Board & BIOS', icon: 'display' },
-  { id: 'display', label: 'Display', icon: 'display' },
-  { id: 'storage', label: 'Storage', icon: 'chip' },
-  { id: 'connectivity', label: 'Connectivity', icon: 'wifi' },
-  { id: 'devices', label: 'Devices & power', icon: 'display' },
-  { id: 'environment', label: 'Browser environment', icon: 'globe' },
+// IEEE-structured hardware taxonomy navigation groups
+const hardwareMenuGroups = [
+  {
+    title: 'SYSTEM OVERVIEW',
+    items: [
+      { id: 'overview', label: 'Overview', icon: 'grid' },
+    ],
+  },
+  {
+    title: 'SILICON & ARCHITECTURE',
+    items: [
+      { id: 'compute', label: 'Compute & graphics', icon: 'chip' },
+      { id: 'memory', label: 'Memory', icon: 'chip' },
+      { id: 'board', label: 'Board & BIOS', icon: 'display' },
+      { id: 'display', label: 'Display', icon: 'display' },
+    ],
+  },
+  {
+    title: 'I/O & SUBSYSTEMS',
+    items: [
+      { id: 'storage', label: 'Storage', icon: 'chip', desktopOnly: true },
+      { id: 'connectivity', label: 'Connectivity', icon: 'wifi' },
+      { id: 'devices', label: 'Devices & power', icon: 'display', desktopOnly: true },
+      { id: 'applications', label: 'Applications', icon: 'grid', desktopOnly: true },
+    ],
+  },
+  {
+    title: 'ENVIRONMENT',
+    items: [
+      { id: 'environment', label: 'Browser environment', icon: 'globe' },
+    ],
+  },
 ];
 
 const diagnosticsSuiteSections = [
@@ -50,6 +71,9 @@ const diagnosticsSuiteSections = [
   { id: 'intelligence', label: 'Intelligence & plugins', icon: 'chip' },
 ];
 
+/**
+ * Main application shell rendering sidebar navigation, parameter search, modals, and route views.
+ */
 function AppLayout() {
   const { hardware, activeAlertCount, anomalyCount, loading, refresh } = useHardware();
   const [copied, setCopied] = useState(false);
@@ -132,9 +156,12 @@ function AppLayout() {
   };
 
   const searchResults = searchParameters(hardware, searchQuery);
-  const visibleHardwareSections = window.deviceHardware
-    ? hardwareSections
-    : hardwareSections.filter(section => !['storage', 'devices', 'applications'].includes(section.id));
+  const visibleHardwareGroups = hardwareMenuGroups
+    .map((group) => ({
+      ...group,
+      items: window.deviceHardware ? group.items : group.items.filter((item) => !item.desktopOnly),
+    }))
+    .filter((group) => group.items.length > 0);
 
   const isAuthenticated = authStore.isAuthenticated();
   const hasAdminAccess = authStore.hasAdminAccess();
@@ -209,22 +236,26 @@ function AppLayout() {
           )}
         </div>
 
-        <div className="sidebar-label">DEVICE REPORT</div>
-        <nav className="side-nav" aria-label="Report sections">
-          {visibleHardwareSections.map(section => (
-            <NavLink
-              key={section.id}
-              to={`/${section.id}`}
-              end
-              className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
-              aria-label={section.label}
-            >
-              <Icon name={section.icon} /><span>{section.label}</span>{location.pathname === `/${section.id}` && <i />}
-            </NavLink>
-          ))}
-        </nav>
+        {visibleHardwareGroups.map((group) => (
+          <div key={group.title}>
+            <div className="sidebar-label">{group.title}</div>
+            <nav className="side-nav" aria-label={group.title}>
+              {group.items.map((section) => (
+                <NavLink
+                  key={section.id}
+                  to={`/${section.id}`}
+                  end
+                  className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
+                  aria-label={section.label}
+                >
+                  <Icon name={section.icon} /><span>{section.label}</span>{location.pathname === `/${section.id}` && <i />}
+                </NavLink>
+              ))}
+            </nav>
+          </div>
+        ))}
 
-        <div className="sidebar-label">DIAGNOSTICS SUITE</div>
+        <div className="sidebar-label">LIVE DIAGNOSTICS</div>
         <nav className="side-nav" aria-label="Diagnostics suite">
           {diagnosticsSuiteSections.map((section) => {
             const badge = section.id === 'health' && activeAlertCount > 0
@@ -323,8 +354,8 @@ function AppLayout() {
         </div>
 
         <div className="sidebar-bottom">
-          <span className="live-dot" /> LOCAL SESSION<br />
-          <strong>Data stays on this device</strong>
+          <span className="live-dot" /> PROTECTED · ISOLATED<br />
+          <strong>Local session · Anti-capture active</strong>
         </div>
       </aside>
 
@@ -536,6 +567,9 @@ function AppLayout() {
   );
 }
 
+/**
+ * Root application component that wraps the layout in HashRouter and HardwareProvider.
+ */
 export default function App() {
   return (
     <HashRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>

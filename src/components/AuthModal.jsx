@@ -4,6 +4,10 @@ import './AuthModal.css';
 
 const AUTH_API = `${authStore.getAuthBaseUrl()}/api/auth`;
 
+/**
+ * Modal dialog for user sign-in, administrator login, and account registration.
+ * @param {{ isOpen: boolean, onClose: Function, onAuthSuccess: Function, initialMode?: 'login'|'admin'|'register' }} props
+ */
 export default function AuthModal({ isOpen, onClose, onAuthSuccess, initialMode = 'login' }) {
   const [mode, setMode] = useState(initialMode); // 'login' | 'admin' | 'register'
   const [name, setName] = useState('');

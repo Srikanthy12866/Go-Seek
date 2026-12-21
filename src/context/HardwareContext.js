@@ -1,8 +1,14 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import { readHardware } from '../lib/readHardware';
+import { applyTelemetryDelta } from '../hooks/useDeviceTelemetry';
 
 const HardwareContext = createContext(null);
 
+/**
+ * Converts a desktop hardware snapshot into a normalized telemetry history sample.
+ * @param {object|null} hardware - Current hardware snapshot.
+ * @returns {object|null} Telemetry sample point, or null if the snapshot is not desktop telemetry.
+ */
 function snapshotToTelemetrySample(hardware) {
   if (!hardware || hardware.runtime !== 'desktop' || !Number.isFinite(hardware.capturedAt)) return null;
   const totalBytes = hardware.memory?.totalBytes;
@@ -57,6 +63,12 @@ function snapshotToTelemetrySample(hardware) {
   };
 }
 
+/**
+ * React context provider that manages live hardware snapshots, telemetry history, alerts, and anomalies.
+ * @param {object} props - Component props.
+ * @param {import('react').ReactNode} props.children - Descendant elements that consume hardware context.
+ * @returns {JSX.Element} Context provider wrapping children.
+ */
 export function HardwareProvider({ children }) {
   const [hardware, setHardware] = useState(null);
   const [frequencyHistory, setFrequencyHistory] = useState([]);
@@ -68,7 +80,12 @@ export function HardwareProvider({ children }) {
   const refresh = async () => {
     setLoading(true);
     try {
-      setHardware(await readHardware());
+      if (typeof window.deviceHardware?.refreshSnapshot === 'function') {
+        const snap = await window.deviceHardware.refreshSnapshot();
+        setHardware(snap ? { ...snap, updatedAt: new Date(snap.capturedAt || Date.now()) } : snap);
+      } else {
+        setHardware(await readHardware());
+      }
     } finally {
       setLoading(false);
     }
@@ -105,7 +122,18 @@ export function HardwareProvider({ children }) {
     const updateNetwork = () => setHardware(current => current ? { ...current, networkStatus: navigator.onLine ? 'Online' : 'Offline' } : current);
     window.addEventListener('online', updateNetwork);
     window.addEventListener('offline', updateNetwork);
-    const timer = window.deviceHardware
+    const hasDeltaStream = typeof window.deviceHardware?.onTelemetryDelta === 'function';
+    const unsubDelta = hasDeltaStream
+      ? window.deviceHardware.onTelemetryDelta((delta) => {
+          if (!mounted || (typeof document !== 'undefined' && document.hidden)) return;
+          setHardware((current) => applyTelemetryDelta(current, delta));
+        })
+      : () => {};
+
+    // When delta-based IPC from the UtilityProcess is active, no full-snapshot
+    // polling loop is needed in the renderer. Keep fallback polling only when
+    // running against older mocks/environments without `onTelemetryDelta`.
+    const timer = window.deviceHardware && !hasDeltaStream
       ? window.setInterval(() => {
           if (typeof document !== 'undefined' && document.hidden) return;
           poll();
@@ -115,6 +143,7 @@ export function HardwareProvider({ children }) {
       mounted = false;
       window.removeEventListener('online', updateNetwork);
       window.removeEventListener('offline', updateNetwork);
+      unsubDelta();
       if (timer) window.clearInterval(timer);
     };
   }, []);
@@ -231,6 +260,10 @@ export function HardwareProvider({ children }) {
   );
 }
 
+/**
+ * Hook to access the shared hardware snapshot, telemetry streams, and refresh actions.
+ * @returns {object} Hardware context value.
+ */
 export function useHardware() {
   const context = useContext(HardwareContext);
   if (!context) throw new Error('useHardware must be used inside HardwareProvider');

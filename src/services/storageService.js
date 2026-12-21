@@ -1,3 +1,7 @@
+/**
+ * Fetches disk, block device, filesystem, and storage I/O telemetry via Electron IPC, snapshot, or browser fallback.
+ * @returns {Promise<object>} Storage telemetry payload with runtime metadata.
+ */
 export async function fetchStorageData() {
   if (window.deviceHardware?.getStorage) {
     try {

@@ -1,3 +1,7 @@
+/**
+ * Fetches OS and runtime environment details via Electron snapshot or browser navigator APIs.
+ * @returns {Promise<object>} Environment telemetry payload with runtime metadata.
+ */
 export async function fetchEnvironmentData() {
   if (window.deviceHardware?.getSnapshot) {
     try {

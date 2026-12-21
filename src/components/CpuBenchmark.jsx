@@ -1,6 +1,10 @@
 import React, { useState } from 'react';
 import './CpuBenchmark.css';
 
+/**
+ * Interactive single- and multi-thread CPU compute benchmark with reference score comparisons.
+ * @param {{ cpuModel?: string, logicalCores?: number, onResult?: Function }} props
+ */
 export default function CpuBenchmark({ cpuModel = 'Processor', logicalCores = 1, onResult }) {
   const [isRunning, setIsRunning] = useState(false);
   const [progress, setProgress] = useState(0);

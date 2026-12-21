@@ -1,3 +1,7 @@
+/**
+ * Fetches overview dashboard metrics via Electron IPC, snapshot, or browser fallback.
+ * @returns {Promise<object>} Overview telemetry payload with runtime metadata.
+ */
 export async function fetchOverviewData() {
   if (window.deviceHardware?.getOverview) {
     try {

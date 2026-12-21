@@ -3,6 +3,10 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { isWindows, isLinux, isMac, readSafely, pick } = require('../platform.cjs');
 
+/**
+ * Collects display monitors, DRM connectors, backlight levels, and audio card/codec telemetry.
+ * @returns {Promise<object>} Display list and static display/audio telemetry payload.
+ */
 async function getDisplayData() {
   const graphics = await readSafely(() => systemInformation.graphics(), { controllers: [], displays: [] });
 

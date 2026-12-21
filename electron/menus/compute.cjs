@@ -14,6 +14,11 @@ const {
 let cpuInventoryPromise = null;
 let cacheTopologyPromise = null;
 
+/**
+ * Reads current and maximum PCIe link speed and width from Linux sysfs for a PCI device.
+ * @param {string} busAddress - PCI bus address of the device.
+ * @returns {Promise<object|null>} PCIe link speed/width metrics, or null if unavailable.
+ */
 async function readLinuxPciLink(busAddress) {
   const address = pciSysfsAddress(busAddress);
   if (!isLinux || !address) return null;
@@ -26,6 +31,10 @@ async function readLinuxPciLink(busAddress) {
   return { currentSpeed, currentWidth, maxSpeed, maxWidth };
 }
 
+/**
+ * Reads core and memory clock frequencies for Linux DRM GPUs keyed by PCI address.
+ * @returns {Promise<Map<string, {core: number|null, memory: number|null}>>} Map of PCI addresses to GPU clock readings.
+ */
 async function readLinuxGpuClocks() {
   if (!isLinux) return new Map();
 
@@ -49,6 +58,10 @@ async function readLinuxGpuClocks() {
   return clocks;
 }
 
+/**
+ * Reads and caches detailed Linux CPU architecture, topology, frequency, and vulnerability inventory.
+ * @returns {Promise<object>} Cached Linux CPU inventory object.
+ */
 async function readLinuxCpuInventory() {
   if (!isLinux) return {};
   if (!cpuInventoryPromise) {
@@ -139,6 +152,12 @@ async function readLinuxCpuInventory() {
   return cpuInventoryPromise;
 }
 
+/**
+ * Builds a Windows CPU inventory summary from systeminformation CPU and load snapshots.
+ * @param {object} [cpu={}] - Static CPU metadata.
+ * @param {object} [currentLoad={}] - Current CPU load snapshot.
+ * @returns {object} Normalized Windows CPU inventory object.
+ */
 function readWindowsCpuInventory(cpu = {}, currentLoad = {}) {
   const load = currentLoad?.currentLoad || 0;
   const loadRatio = Math.min(Math.max(load / 100, 0), 1);
@@ -230,6 +249,11 @@ function readWindowsCpuInventory(cpu = {}, currentLoad = {}) {
   };
 }
 
+/**
+ * Builds a macOS CPU inventory summary for Apple Silicon or Intel Macs.
+ * @param {object} [cpu={}] - Static CPU metadata.
+ * @returns {object} Normalized macOS CPU inventory object.
+ */
 function readDarwinCpuInventory(cpu = {}) {
   const isArm = os.arch() === 'arm64';
   return {
@@ -273,6 +297,10 @@ function readDarwinCpuInventory(cpu = {}) {
   };
 }
 
+/**
+ * Reads and caches per-level CPU cache topology entries from Linux sysfs.
+ * @returns {Promise<Array<object>>} Sorted list of unique cache topology instances.
+ */
 async function readLinuxCacheTopology() {
   if (!isLinux) return [];
   if (!cacheTopologyPromise) {
@@ -310,6 +338,11 @@ async function readLinuxCacheTopology() {
   return cacheTopologyPromise;
 }
 
+/**
+ * Synthesizes per-core L1/L2 and shared L3 cache topology entries on non-Linux platforms.
+ * @param {object} [cpu={}] - Static CPU metadata containing cache sizes and core counts.
+ * @returns {Array<object>} Synthetic cache topology instances.
+ */
 function readSyntheticCacheTopology(cpu = {}) {
   const l1dBytes = cpu.cache?.l1d || 196608;
   const l1iBytes = cpu.cache?.l1i || 131072;
@@ -367,6 +400,10 @@ function readSyntheticCacheTopology(cpu = {}) {
   return instances;
 }
 
+/**
+ * Collects SoC, CPU, cache topology, GPU, and compute telemetry for the Compute view.
+ * @returns {Promise<object>} Aggregated compute hardware and telemetry payload.
+ */
 async function getComputeData() {
   const [cpu, currentSpeed, currentLoad, temperature, graphics, cpuInfo] = await Promise.all([
     readSafely(() => systemInformation.cpu(), {}),

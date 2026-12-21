@@ -4,6 +4,10 @@ const path = require('node:path');
 const os = require('node:os');
 const { isWindows, isLinux, isMac, readSafely, pick } = require('../platform.cjs');
 
+/**
+ * Collects system, mainboard, BIOS, firmware, and power-supply telemetry for the current platform.
+ * @returns {Promise<object>} Board, BIOS, static firmware telemetry, and dynamic power-supply data.
+ */
 async function getBoardData() {
   const [system, baseboard, bios, battery] = await Promise.all([
     readSafely(() => systemInformation.system(), {}),

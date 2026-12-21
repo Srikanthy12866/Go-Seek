@@ -80,6 +80,11 @@ function mergeDisplayData(electronDisplays = [], siDisplays = []) {
   });
 }
 
+/**
+ * Computes the bounding box spanning all connected monitors in virtual desktop coordinates.
+ * @param {Array<object>} [monitors=[]] - Normalized monitor descriptors.
+ * @returns {{ minX: number, minY: number, maxX: number, maxY: number, totalWidth: number, totalHeight: number }} Desktop bounds.
+ */
 function computeDesktopBounds(monitors = []) {
   if (!monitors.length) return { minX: 0, minY: 0, maxX: 0, maxY: 0, totalWidth: 0, totalHeight: 0 };
   const minX = Math.min(...monitors.map((m) => m.bounds.x));
@@ -89,6 +94,11 @@ function computeDesktopBounds(monitors = []) {
   return { minX, minY, maxX, maxY, totalWidth: maxX - minX, totalHeight: maxY - minY };
 }
 
+/**
+ * Builds a multi-monitor overview by merging Electron `screen` displays with `systeminformation.graphics()`.
+ * @param {{ screenApi?: object, si?: object }} [deps={}] - Electron screen API and systeminformation module.
+ * @returns {Promise<object>} Monitor count, virtual desktop bounds, and per-display details.
+ */
 async function getMonitorsOverview({ screenApi, si } = {}) {
   const [graphics] = await Promise.all([
     readSafely(() => si.graphics(), { controllers: [], displays: [] }),

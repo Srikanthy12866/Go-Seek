@@ -20,6 +20,10 @@ export const KEYBOARD_SHORTCUTS = [
   { keys: 'Esc', description: 'Close active modal or clear search' },
 ];
 
+/**
+ * Loads persisted accessibility preferences from localStorage, falling back to defaults.
+ * @returns {object} Merged accessibility preference flags.
+ */
 export function loadAccessibilityPrefs() {
   try {
     const raw = window.localStorage?.getItem(STORAGE_KEY);
@@ -30,12 +34,22 @@ export function loadAccessibilityPrefs() {
   }
 }
 
+/**
+ * Saves accessibility preferences to localStorage.
+ * @param {object} prefs - Accessibility preference flags to persist.
+ * @returns {void}
+ */
 export function saveAccessibilityPrefs(prefs) {
   try {
     window.localStorage?.setItem(STORAGE_KEY, JSON.stringify(prefs));
   } catch (_) {}
 }
 
+/**
+ * Toggles accessibility CSS classes on the document root element according to preferences.
+ * @param {object} prefs - Accessibility preference flags.
+ * @returns {void}
+ */
 export function applyAccessibilityClasses(prefs) {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;

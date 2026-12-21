@@ -1,5 +1,9 @@
 import React from 'react';
 
+/**
+ * Formats a numeric telemetry reading for chart display, returning 'N/A' for non-finite values.
+ * @param {number} v - Numeric sample value to format.
+ */
 function defaultFormat(v) {
   if (!Number.isFinite(v)) return 'N/A';
   return Math.abs(v) >= 100 ? String(Math.round(v)) : v.toFixed(1);
@@ -63,7 +67,14 @@ export default function TelemetryChart({
     <div className="telemetry-chart-card">
       <div className="telemetry-chart-header">
         <div>
-          <h3>{title}</h3>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <h3>{title}</h3>
+            {allValues.length > 0 && (
+              <span className="chart-live-pill">
+                <span className="live-dot" /> LIVE
+              </span>
+            )}
+          </div>
           {subtitle && <span className="telemetry-chart-sub">{subtitle}</span>}
         </div>
         <div className="telemetry-chart-legend">

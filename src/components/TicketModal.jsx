@@ -4,6 +4,10 @@ import './TicketModal.css';
 
 const APP_API = process.env.REACT_APP_APP_API || 'https://go-seek-backend.onrender.com/api';
 
+/**
+ * Modal form for submitting support/bug tickets with optional attached hardware diagnostics.
+ * @param {{ isOpen: boolean, onClose: Function, currentUser?: Object, hardwareSnapshot?: Object, onViewTickets?: Function }} props
+ */
 export default function TicketModal({ isOpen, onClose, currentUser, hardwareSnapshot, onViewTickets }) {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');

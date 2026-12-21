@@ -1,3 +1,7 @@
+/**
+ * Fetches running applications telemetry via Electron IPC, falling back to snapshot or browser defaults.
+ * @returns {Promise<object>} Applications telemetry payload with runtime metadata.
+ */
 export async function fetchApplicationsData() {
   if (window.deviceHardware?.getApplications) {
     try {
