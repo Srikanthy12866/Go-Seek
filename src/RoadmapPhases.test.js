@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import App from './App';
 import { redactSnapshot } from './lib/privacy';
 import { compareSnapshots } from './lib/compareSnapshots';
+import { searchParameters } from './lib/searchParameters';
 
 const baseDesktopSnapshot = {
   runtime: 'desktop',
@@ -75,6 +76,14 @@ test('snapshot comparison computes hardware differences and numeric deltas', () 
   const ramRow = diff.rows.find((r) => r.label === 'Total RAM');
   expect(ramRow.changed).toBe(true);
   expect(ramRow.delta).toBe('+32.0 GB');
+});
+
+test('parameter search routes Phase 1-4 diagnostics parameters to their pages', () => {
+  expect(searchParameters(baseDesktopSnapshot, 'SMART').some((r) => r.route === '/health')).toBe(true);
+  expect(searchParameters(baseDesktopSnapshot, 'charge cycle')[0].route).toBe('/telemetry');
+  expect(searchParameters(baseDesktopSnapshot, 'anomaly')[0].route).toBe('/intelligence');
+  expect(searchParameters(baseDesktopSnapshot, 'snapshot comparison')[0].route).toBe('/reports');
+  expect(searchParameters(baseDesktopSnapshot, 'multi monitor')[0].route).toBe('/display');
 });
 
 test('renders Phase 1-4 diagnostics suite pages and accessibility shortcuts modal', async () => {
