@@ -105,7 +105,12 @@ export function HardwareProvider({ children }) {
     const updateNetwork = () => setHardware(current => current ? { ...current, networkStatus: navigator.onLine ? 'Online' : 'Offline' } : current);
     window.addEventListener('online', updateNetwork);
     window.addEventListener('offline', updateNetwork);
-    const timer = window.deviceHardware ? window.setInterval(poll, 1000) : null;
+    const timer = window.deviceHardware
+      ? window.setInterval(() => {
+          if (typeof document !== 'undefined' && document.hidden) return;
+          poll();
+        }, 2500)
+      : null;
     return () => {
       mounted = false;
       window.removeEventListener('online', updateNetwork);

@@ -116,34 +116,28 @@ function createTray() {
   }
 }
 
+function updateTrayFromSample(entry) {
+  if (!tray || !entry) return;
+  const cpuLoad = Math.round(entry.cpu?.load || 0);
+  const memLoad = Math.round(entry.memory?.usedPct || 0);
+  const clock = entry.cpu?.speedGhz ? entry.cpu.speedGhz.toFixed(2) + ' GHz' : 'Dynamic';
+  tray.setToolTip(`Go-Seek | CPU: ${cpuLoad}% (${clock}) · RAM: ${memLoad}%`);
+
+  const now = Date.now();
+  if ((cpuLoad > 90 || memLoad > 92) && (now - lastAlertTime > 5 * 60 * 1000)) {
+    lastAlertTime = now;
+    if (Notification.isSupported()) {
+      new Notification({
+        title: cpuLoad > 90 ? '⚠️ High CPU Utilization Alert' : '⚠️ High Memory Pressure Alert',
+        body: `CPU is at ${cpuLoad}% utilization and RAM is at ${memLoad}%. Inspect details in Go-Seek.`,
+      }).show();
+    }
+  }
+}
+
 function startBackgroundMonitor() {
-  setInterval(async () => {
-    try {
-      if (!tray) return;
-      const [compute, mem] = await Promise.all([
-        computeMenu.getComputeData(),
-        memoryMenu.getMemoryData(),
-      ]);
-
-      const cpuLoad = Math.round(compute.cpu?.utilizationPercent || 0);
-      const memLoad = Math.round(mem.memory?.usedPercent || 0);
-      const clock = compute.cpu?.averageSpeedGhz ? compute.cpu.averageSpeedGhz.toFixed(2) + ' GHz' : 'Dynamic';
-
-      tray.setToolTip(`Go-Seek | CPU: ${cpuLoad}% (${clock}) · RAM: ${memLoad}%`);
-
-      // Alert if CPU sustained > 90% or RAM > 92% (throttle alerts to at most once every 5 minutes)
-      const now = Date.now();
-      if ((cpuLoad > 90 || memLoad > 92) && (now - lastAlertTime > 5 * 60 * 1000)) {
-        lastAlertTime = now;
-        if (Notification.isSupported()) {
-          new Notification({
-            title: cpuLoad > 90 ? '⚠️ High CPU Utilization Alert' : '⚠️ High Memory Pressure Alert',
-            body: `CPU is at ${cpuLoad}% utilization and RAM is at ${memLoad}%. Inspect details in Go-Seek.`,
-          }).show();
-        }
-      }
-    } catch (_) {}
-  }, 5000);
+  // Tray updates are now driven directly by telemetrySampler's onSample callback
+  // to avoid redundant systeminformation polling every few seconds.
 }
 
 // Import segregated menu modules
@@ -157,6 +151,25 @@ const storageMenu = require('./menus/storage.cjs');
 const connectivityMenu = require('./menus/connectivity.cjs');
 const devicesMenu = require('./menus/devices.cjs');
 
+// TTL cache for slow/static collectors so live snapshot polling doesn't spawn
+// heavy OS subprocesses (lscpu, lsblk, dmidecode, ps, pci scan) every second.
+const menuCache = new Map();
+async function cachedMenu(key, ttlMs, loader) {
+  const now = Date.now();
+  const entry = menuCache.get(key);
+  if (entry && entry.value && now - entry.at < ttlMs) return entry.value;
+  if (entry && entry.promise) return entry.promise;
+  const promise = Promise.resolve().then(loader).then((value) => {
+    menuCache.set(key, { value, at: Date.now(), promise: null });
+    return value;
+  }).catch((err) => {
+    menuCache.delete(key);
+    throw err;
+  });
+  menuCache.set(key, { value: entry?.value || null, at: entry?.at || 0, promise });
+  return promise;
+}
+
 async function getHardwareSnapshot() {
   const [
     overviewData,
@@ -169,20 +182,20 @@ async function getHardwareSnapshot() {
     connectivityData,
     devicesData,
   ] = await Promise.all([
-    overviewMenu.getOverviewData(),
-    computeMenu.getComputeData(),
-    applicationsMenu.getApplicationsData(),
-    memoryMenu.getMemoryData(),
-    boardMenu.getBoardData(),
-    displayMenu.getDisplayData(),
-    storageMenu.getStorageData(),
-    connectivityMenu.getConnectivityData(),
-    devicesMenu.getDevicesData(),
+    cachedMenu('overview', 30000, () => overviewMenu.getOverviewData()),
+    cachedMenu('compute', 1500, () => computeMenu.getComputeData()),
+    cachedMenu('applications', 10000, () => applicationsMenu.getApplicationsData()),
+    cachedMenu('memory', 2500, () => memoryMenu.getMemoryData()),
+    cachedMenu('board', 60000, () => boardMenu.getBoardData()),
+    cachedMenu('display', 30000, () => displayMenu.getDisplayData()),
+    cachedMenu('storage', 10000, () => storageMenu.getStorageData()),
+    cachedMenu('connectivity', 3000, () => connectivityMenu.getConnectivityData()),
+    cachedMenu('devices', 15000, () => devicesMenu.getDevicesData()),
   ]);
 
   return {
     runtime: 'desktop',
-    capturedAt: overviewData.capturedAt,
+    capturedAt: Date.now(),
     platform: overviewData.platform,
     operatingSystem: overviewData.operatingSystem,
     architecture: overviewData.architecture,
@@ -314,18 +327,16 @@ function initDiagnosticsServices() {
 
   anomalyDetector = createAnomalyDetector();
 
-  const readFans = async () => {
-    const dev = await devicesMenu.getDevicesData();
-    return dev?.sensors?.fans || dev?.dynamicTelemetry?.fans || [];
-  };
+  const readFans = () => devicesMenu.readLinuxFanSpeeds();
 
   telemetrySampler = createTelemetrySampler({
     si: systemInformation,
     readFans,
     readPlugins: () => pluginManager.readAllSensors(),
-    intervalMs: 2000,
+    intervalMs: 3000,
     capacity: 1800,
     onSample: (entry, history) => {
+      updateTrayFromSample(entry);
       sendToRenderer('telemetry:sample', entry);
 
       const alertEvents = alertEngine.evaluate(entry);
@@ -368,11 +379,11 @@ ipcMain.handle('device:get-telemetry-history', (_event, sinceT) => {
 ipcMain.handle('device:get-processes', () => getProcessData(systemInformation));
 ipcMain.handle('device:get-thermals', async () => {
   initDiagnosticsServices();
-  const readFans = async () => {
-    const dev = await devicesMenu.getDevicesData();
-    return dev?.sensors?.fans || dev?.dynamicTelemetry?.fans || [];
-  };
-  return getThermalData({ si: systemInformation, readFans, latestSample: telemetrySampler.latest() });
+  return getThermalData({
+    si: systemInformation,
+    readFans: () => devicesMenu.readLinuxFanSpeeds(),
+    latestSample: telemetrySampler.latest(),
+  });
 });
 ipcMain.handle('device:get-battery-health', () => {
   initDiagnosticsServices();
