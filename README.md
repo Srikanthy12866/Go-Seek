@@ -143,23 +143,23 @@ Reminder for me: Not to describe the app as running on "any OS" until that OS ha
 ## Roadmap & Phased Implementation Plan
 
 ### Phase 1 — Real-Time Telemetry & Core Diagnostics
-- Historical CPU, GPU, RAM, disk, and network charts
-- Process-level resource monitor
-- Temperature and fan-speed monitoring
-- Battery health and charge-cycle tracking
+- [x] Historical CPU, GPU, RAM, disk, and network charts (`electron/telemetrySampler.cjs`, `src/pages/TelemetryPage.js`, `src/components/TelemetryChart.js`)
+- [x] Process-level resource monitor (`electron/processes.cjs`, `src/pages/ProcessesPage.js`)
+- [x] Temperature and fan-speed monitoring (`electron/thermals.cjs`, `src/pages/TelemetryPage.js`)
+- [x] Battery health and charge-cycle tracking (`electron/batteryHealth.cjs`, `src/pages/TelemetryPage.js`)
 
 ### Phase 2 — Hardware Health, Alerts & Network Testing
-- Custom hardware threshold alerts
-- Disk SMART health monitoring
-- Network speed, latency, and packet-loss testing
-- Multi-monitor system overview
+- [x] Custom hardware threshold alerts (`electron/alerts.cjs`, `src/pages/HealthAlertsPage.js`)
+- [x] Disk SMART health monitoring (`electron/smart.cjs`, `src/pages/HealthAlertsPage.js`)
+- [x] Network speed, latency, and packet-loss testing (`electron/networkTest.cjs`, `src/pages/HealthAlertsPage.js`)
+- [x] Multi-monitor system overview (`electron/monitors.cjs`, `src/pages/DisplayPage.js`)
 
 ### Phase 3 — Reporting, Comparison & Accessibility
-- Scheduled diagnostic reports
-- Privacy-controlled report sharing
-- Snapshot comparison across devices
-- Keyboard shortcuts and accessibility mode
+- [x] Scheduled diagnostic reports (`electron/scheduler.cjs`, `src/pages/ReportsComparePage.js`)
+- [x] Privacy-controlled report sharing (`electron/privacy.cjs`, `src/lib/privacy.js`, `src/components/ReportExportModal.jsx`, `src/pages/ReportsComparePage.js`)
+- [x] Snapshot comparison across devices (`src/lib/compareSnapshots.js`, `src/pages/ReportsComparePage.js`)
+- [x] Keyboard shortcuts and accessibility mode (`src/lib/accessibility.js`, `src/components/ShortcutsModal.js`)
 
 ### Phase 4 — Intelligence & Extensibility
-- Hardware anomaly detection
-- Plugin support for additional sensors
+- [x] Hardware anomaly detection (`electron/anomalies.cjs`, `src/pages/IntelligencePluginsPage.js`)
+- [x] Plugin support for additional sensors (`electron/plugins.cjs`, `src/pages/IntelligencePluginsPage.js`)

@@ -7,7 +7,7 @@ import { formatBytes, formatFrequency, formatOptional, formatVoltage, unavailabl
 import { fetchComputeData } from '../services/computeService';
 
 export default function ComputePage() {
-  const { hardware, frequencyHistory } = useHardware();
+  const { hardware, frequencyHistory, updateBench } = useHardware();
   const [menuData, setMenuData] = useState(null);
 
   useEffect(() => {
@@ -18,7 +18,15 @@ export default function ComputePage() {
     return () => { mounted = false; };
   }, []);
 
-  const activeHardware = menuData ? { ...hardware, ...menuData } : hardware;
+  const activeHardware = menuData
+    ? {
+        ...hardware,
+        ...menuData,
+        staticTelemetry: { ...(hardware?.staticTelemetry || {}), ...(menuData.staticTelemetry || {}) },
+        dynamicTelemetry: { ...(hardware?.dynamicTelemetry || {}), ...(menuData.dynamicTelemetry || {}) },
+        bench: hardware?.bench || menuData.bench,
+      }
+    : hardware;
   if (!activeHardware) return null;
   if (activeHardware.runtime !== 'desktop') return <DataPanel title="Compute & graphics" icon="chip"><DataRow label="CPU" value={activeHardware.cpuThreads} /><DataRow label="Graphics" value={typeof activeHardware.graphics === 'string' ? activeHardware.graphics : (Array.isArray(activeHardware.graphics) ? activeHardware.graphics[0]?.model || 'Graphics adapter' : 'Integrated graphics')} /><DataRow label="Access" value="Detailed processor data requires the desktop app." /></DataPanel>;
 
@@ -31,8 +39,9 @@ export default function ComputePage() {
     </div>
     <ComputeDashboard hardware={activeHardware} history={frequencyHistory} />
     <CpuBenchmark
-      cpuModel={activeHardware.soc?.name || 'Intel(R) Core(TM) i5-1035G1 CPU @ 1.00GHz'}
-      logicalCores={activeHardware.cpu?.logicalCores || 8}
+      cpuModel={activeHardware.soc?.name || 'Processor'}
+      logicalCores={activeHardware.cpu?.logicalCores || 1}
+      onResult={updateBench}
     />
     <div className="panel-grid">
       <DataPanel title="Processor & live clocks" icon="chip">

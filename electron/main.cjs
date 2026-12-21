@@ -27,7 +27,22 @@ if (typeof electronApi === 'string') {
   process.exit(0);
 }
 
-const { app, BrowserWindow, ipcMain, shell, Tray, Menu, Notification, nativeImage } = electronApi;
+const { app, BrowserWindow, ipcMain, shell, Tray, Menu, Notification, nativeImage, screen } = electronApi;
+const systemInformation = require('systeminformation');
+const { createStore } = require('./store.cjs');
+const { METRIC_CATALOG } = require('./metrics.cjs');
+const { createTelemetrySampler } = require('./telemetrySampler.cjs');
+const { getProcessData } = require('./processes.cjs');
+const { getThermalData } = require('./thermals.cjs');
+const { getBatteryHealth } = require('./batteryHealth.cjs');
+const { DEFAULT_ALERT_CONFIG, createAlertEngine, normalizeAlertConfig } = require('./alerts.cjs');
+const { getSmartHealth } = require('./smart.cjs');
+const { runLatencyTest, runSpeedTest } = require('./networkTest.cjs');
+const { getMonitorsOverview } = require('./monitors.cjs');
+const { redactSnapshot } = require('./privacy.cjs');
+const { createReportScheduler } = require('./scheduler.cjs');
+const { createAnomalyDetector } = require('./anomalies.cjs');
+const { createPluginManager } = require('./plugins.cjs');
 
 let tray = null;
 let lastAlertTime = 0;
@@ -199,14 +214,17 @@ async function getHardwareSnapshot() {
     staticTelemetry: {
       ...(boardData.staticTelemetry || {}),
       ...(displayData.staticTelemetry || {}),
+      ...(computeData.staticTelemetry || {}),
       ...(devicesData.staticTelemetry || {}),
     },
     dynamicTelemetry: {
       ...(boardData.dynamicTelemetry || {}),
+      ...(computeData.dynamicTelemetry || {}),
       ...(memoryData.dynamicTelemetry || {}),
       ...(storageData.dynamicTelemetry || {}),
       ...(connectivityData.dynamicTelemetry || {}),
       ...(devicesData.dynamicTelemetry || {}),
+      fans: devicesData.sensors?.fans || devicesData.dynamicTelemetry?.fans || [],
     },
   };
 }
@@ -261,6 +279,226 @@ ipcMain.handle('device:get-devices', async () => {
 ipcMain.handle('device:get-hardware-snapshot', async () => {
   log('device:get-hardware-snapshot requested');
   return getHardwareSnapshot();
+});
+
+// Phase 1–4 Services (initialized lazily when app is ready)
+let appStore = null;
+let pluginManager = null;
+let alertEngine = null;
+let anomalyDetector = null;
+let telemetrySampler = null;
+let reportScheduler = null;
+
+function sendToRenderer(channel, payload) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    try { mainWindow.webContents.send(channel, payload); } catch (_) {}
+  }
+}
+
+function initDiagnosticsServices() {
+  if (appStore) return;
+  const userDataDir = app.getPath('userData');
+  appStore = createStore(path.join(userDataDir, 'go-seek-state.json'));
+
+  pluginManager = createPluginManager({
+    pluginsDir: path.join(userDataDir, 'plugins'),
+    store: appStore,
+  });
+  pluginManager.loadAll();
+
+  const getAlertConfig = () => normalizeAlertConfig(appStore.get('alertConfig', DEFAULT_ALERT_CONFIG));
+  alertEngine = createAlertEngine({
+    getConfig: getAlertConfig,
+    getPluginSensors: () => pluginManager.getSensorCatalog(),
+  });
+
+  anomalyDetector = createAnomalyDetector();
+
+  const readFans = async () => {
+    const dev = await devicesMenu.getDevicesData();
+    return dev?.sensors?.fans || dev?.dynamicTelemetry?.fans || [];
+  };
+
+  telemetrySampler = createTelemetrySampler({
+    si: systemInformation,
+    readFans,
+    readPlugins: () => pluginManager.readAllSensors(),
+    intervalMs: 2000,
+    capacity: 1800,
+    onSample: (entry, history) => {
+      sendToRenderer('telemetry:sample', entry);
+
+      const alertEvents = alertEngine.evaluate(entry);
+      if (alertEvents.length) {
+        const existing = appStore.get('alertHistory', []);
+        const nextHistory = [...alertEvents.reverse(), ...existing].slice(0, 200);
+        appStore.set('alertHistory', nextHistory);
+        alertEvents.forEach((evt) => {
+          sendToRenderer('alerts:event', evt);
+          if (evt.type === 'fired' && getAlertConfig().notifications && Notification.isSupported()) {
+            new Notification({
+              title: `Go Seek Alert (${evt.severity.toUpperCase()})`,
+              body: evt.message,
+            }).show();
+          }
+        });
+      }
+
+      const newAnomalies = anomalyDetector.evaluate(entry, history);
+      if (newAnomalies.length) {
+        newAnomalies.forEach((a) => sendToRenderer('anomalies:event', a));
+      }
+    },
+  });
+  telemetrySampler.start();
+
+  reportScheduler = createReportScheduler({
+    reportsDir: path.join(userDataDir, 'reports'),
+    store: appStore,
+    getSnapshot: getHardwareSnapshot,
+  });
+  reportScheduler.start();
+}
+
+// Phase 1 IPC Handlers
+ipcMain.handle('device:get-telemetry-history', (_event, sinceT) => {
+  initDiagnosticsServices();
+  return telemetrySampler.getHistory(sinceT || 0);
+});
+ipcMain.handle('device:get-processes', () => getProcessData(systemInformation));
+ipcMain.handle('device:get-thermals', async () => {
+  initDiagnosticsServices();
+  const readFans = async () => {
+    const dev = await devicesMenu.getDevicesData();
+    return dev?.sensors?.fans || dev?.dynamicTelemetry?.fans || [];
+  };
+  return getThermalData({ si: systemInformation, readFans, latestSample: telemetrySampler.latest() });
+});
+ipcMain.handle('device:get-battery-health', () => {
+  initDiagnosticsServices();
+  return getBatteryHealth({ si: systemInformation, store: appStore });
+});
+
+// Phase 2 IPC Handlers
+ipcMain.handle('device:get-metric-catalog', () => {
+  initDiagnosticsServices();
+  const pluginMetrics = pluginManager.getSensorCatalog().map((s) => ({
+    metric: s.metric,
+    label: `${s.pluginName}: ${s.label}`,
+    unit: s.unit || '',
+    kind: 'plugin',
+  }));
+  return [...METRIC_CATALOG, ...pluginMetrics];
+});
+ipcMain.handle('device:get-alert-config', () => {
+  initDiagnosticsServices();
+  return normalizeAlertConfig(appStore.get('alertConfig', DEFAULT_ALERT_CONFIG));
+});
+ipcMain.handle('device:set-alert-config', (_event, config) => {
+  initDiagnosticsServices();
+  const normalized = normalizeAlertConfig(config);
+  appStore.set('alertConfig', normalized);
+  return normalized;
+});
+ipcMain.handle('device:get-alert-history', () => {
+  initDiagnosticsServices();
+  return {
+    active: alertEngine.activeAlerts(),
+    history: appStore.get('alertHistory', []),
+  };
+});
+ipcMain.handle('device:clear-alert-history', () => {
+  initDiagnosticsServices();
+  appStore.set('alertHistory', []);
+  return true;
+});
+ipcMain.handle('device:get-smart-health', () => getSmartHealth({ si: systemInformation }));
+ipcMain.handle('device:run-latency-test', async (_event, options = {}) => {
+  const gw = await systemInformation.networkGatewayDefault().catch(() => null);
+  return runLatencyTest({
+    ...options,
+    gateway: options.includeGateway !== false ? gw : null,
+    onProgress: (p) => sendToRenderer('network-test:progress', p),
+  });
+});
+ipcMain.handle('device:run-speed-test', (_event, options = {}) => runSpeedTest({
+  ...options,
+  onProgress: (p) => sendToRenderer('network-test:progress', p),
+}));
+ipcMain.handle('device:get-monitors', () => getMonitorsOverview({ screenApi: screen, si: systemInformation }));
+
+// Phase 3 IPC Handlers
+ipcMain.handle('device:get-report-schedule', () => {
+  initDiagnosticsServices();
+  return {
+    config: reportScheduler.getConfig(),
+    lastRunAt: appStore.get('lastScheduledReportAt', null),
+    reportsDir: reportScheduler.reportsDir,
+  };
+});
+ipcMain.handle('device:set-report-schedule', (_event, config) => {
+  initDiagnosticsServices();
+  return reportScheduler.setConfig(config);
+});
+ipcMain.handle('device:run-scheduled-report', (_event, overrideConfig) => {
+  initDiagnosticsServices();
+  return reportScheduler.runNow(overrideConfig);
+});
+ipcMain.handle('device:list-scheduled-reports', () => {
+  initDiagnosticsServices();
+  return reportScheduler.listReports();
+});
+ipcMain.handle('device:read-scheduled-report', (_event, filename) => {
+  initDiagnosticsServices();
+  return reportScheduler.readReport(filename);
+});
+ipcMain.handle('device:delete-scheduled-report', (_event, filename) => {
+  initDiagnosticsServices();
+  return reportScheduler.deleteReport(filename);
+});
+ipcMain.handle('device:open-reports-folder', () => {
+  initDiagnosticsServices();
+  require('node:fs').mkdirSync(reportScheduler.reportsDir, { recursive: true });
+  return shell.openPath(reportScheduler.reportsDir);
+});
+ipcMain.handle('device:redact-snapshot', (_event, snapshot, presetOrOptions) => redactSnapshot(snapshot, presetOrOptions));
+
+// Phase 4 IPC Handlers
+ipcMain.handle('device:get-anomalies', () => {
+  initDiagnosticsServices();
+  return anomalyDetector.getSummary(telemetrySampler.getHistory());
+});
+ipcMain.handle('device:clear-anomalies', () => {
+  initDiagnosticsServices();
+  anomalyDetector.clear();
+  return true;
+});
+ipcMain.handle('device:list-plugins', () => {
+  initDiagnosticsServices();
+  return {
+    pluginsDir: pluginManager.pluginsDir,
+    plugins: pluginManager.listPlugins(),
+  };
+});
+ipcMain.handle('device:install-plugin', (_event, manifest) => {
+  initDiagnosticsServices();
+  return pluginManager.installPlugin(manifest);
+});
+ipcMain.handle('device:install-sample-plugin', () => {
+  initDiagnosticsServices();
+  return pluginManager.installSamplePlugin();
+});
+ipcMain.handle('device:remove-plugin', (_event, pluginId) => {
+  initDiagnosticsServices();
+  return pluginManager.removePlugin(pluginId);
+});
+ipcMain.handle('device:set-plugin-enabled', (_event, pluginId, enabled) => {
+  initDiagnosticsServices();
+  return pluginManager.setPluginEnabled(pluginId, enabled);
+});
+ipcMain.handle('device:reload-plugins', () => {
+  initDiagnosticsServices();
+  return pluginManager.loadAll();
 });
 
 let mainWindow = null;
@@ -385,6 +623,7 @@ if (!gotTheLock) {
 
   app.whenReady().then(() => {
     log('app.whenReady resolved');
+    initDiagnosticsServices();
     createWindow();
     createTray();
     startBackgroundMonitor();
@@ -393,6 +632,12 @@ if (!gotTheLock) {
     });
   });
 }
+
+app.on('before-quit', () => {
+  telemetrySampler?.stop();
+  reportScheduler?.stop();
+  appStore?.flush();
+});
 
 app.on('window-all-closed', () => {
   log('window-all-closed fired');

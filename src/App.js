@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { HashRouter, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { HardwareProvider, useHardware } from './context/HardwareContext';
 import { Icon } from './components/HardwareUI';
@@ -12,13 +12,20 @@ import StoragePage from './pages/StoragePage';
 import ConnectivityPage from './pages/ConnectivityPage';
 import DevicesPage from './pages/DevicesPage';
 import EnvironmentPage from './pages/EnvironmentPage';
+import TelemetryPage from './pages/TelemetryPage';
+import ProcessesPage from './pages/ProcessesPage';
+import HealthAlertsPage from './pages/HealthAlertsPage';
+import ReportsComparePage from './pages/ReportsComparePage';
+import IntelligencePluginsPage from './pages/IntelligencePluginsPage';
 import TicketsPage from './pages/TicketsPage';
 import AdminDashboardPage from './pages/AdminDashboardPage';
 import ChatPage from './pages/ChatPage';
 import { searchParameters } from './lib/searchParameters';
+import { applyAccessibilityClasses, loadAccessibilityPrefs, saveAccessibilityPrefs } from './lib/accessibility';
 import AuthModal from './components/AuthModal';
 import TicketModal from './components/TicketModal';
 import ReportExportModal from './components/ReportExportModal';
+import ShortcutsModal from './components/ShortcutsModal';
 import { authStore } from './services/authStore';
 import './App.css';
 
@@ -35,19 +42,81 @@ const hardwareSections = [
   { id: 'environment', label: 'Browser environment', icon: 'globe' },
 ];
 
+const diagnosticsSuiteSections = [
+  { id: 'telemetry', label: 'Telemetry & thermals', icon: 'chip' },
+  { id: 'processes', label: 'Processes', icon: 'grid' },
+  { id: 'health', label: 'Health & alerts', icon: 'wifi' },
+  { id: 'reports', label: 'Reports & compare', icon: 'download' },
+  { id: 'intelligence', label: 'Intelligence & plugins', icon: 'chip' },
+];
+
 function AppLayout() {
-  const { hardware, loading, refresh } = useHardware();
+  const { hardware, activeAlertCount, anomalyCount, loading, refresh } = useHardware();
   const [copied, setCopied] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const searchInputRef = useRef(null);
   const location = useLocation();
   const navigate = useNavigate();
 
-  // Authentication & Ticketing State (driven by centralized authStore)
+  // Authentication, Ticketing & Accessibility State
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState('login');
   const [isTicketOpen, setIsTicketOpen] = useState(false);
   const [isExportOpen, setIsExportOpen] = useState(false);
+  const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
+  const [a11yPrefs, setA11yPrefs] = useState(() => loadAccessibilityPrefs());
   const [currentUser, setCurrentUser] = useState(() => authStore.getUser());
+
+  useEffect(() => {
+    applyAccessibilityClasses(a11yPrefs);
+    saveAccessibilityPrefs(a11yPrefs);
+  }, [a11yPrefs]);
+
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      const target = event.target;
+      const isEditable = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable);
+
+      if (event.key === 'Escape') {
+        setIsShortcutsOpen(false);
+        setIsExportOpen(false);
+        setIsTicketOpen(false);
+        setIsAuthOpen(false);
+        return;
+      }
+
+      if (event.altKey && !event.ctrlKey && !event.metaKey) {
+        const altRoutes = {
+          '1': '/overview',
+          '2': '/telemetry',
+          '3': '/processes',
+          '4': '/health',
+          '5': '/reports',
+          '6': '/intelligence',
+        };
+        if (altRoutes[event.key]) {
+          event.preventDefault();
+          navigate(altRoutes[event.key]);
+          return;
+        }
+      }
+
+      if (isEditable || event.ctrlKey || event.metaKey || event.altKey) return;
+
+      if (event.key === '/') {
+        event.preventDefault();
+        searchInputRef.current?.focus();
+      } else if (event.key === '?') {
+        event.preventDefault();
+        setIsShortcutsOpen((open) => !open);
+      } else if (event.key.toLowerCase() === 'r') {
+        event.preventDefault();
+        refresh();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [navigate, refresh]);
 
   useEffect(() => {
     const unsubscribe = authStore.subscribe(({ user }) => {
@@ -155,6 +224,31 @@ function AppLayout() {
           ))}
         </nav>
 
+        <div className="sidebar-label">DIAGNOSTICS SUITE</div>
+        <nav className="side-nav" aria-label="Diagnostics suite">
+          {diagnosticsSuiteSections.map((section) => {
+            const badge = section.id === 'health' && activeAlertCount > 0
+              ? activeAlertCount
+              : section.id === 'intelligence' && anomalyCount > 0
+                ? anomalyCount
+                : null;
+            return (
+              <NavLink
+                key={section.id}
+                to={`/${section.id}`}
+                end
+                className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
+                aria-label={section.label}
+              >
+                <Icon name={section.icon} />
+                <span>{section.label}</span>
+                {badge != null && <span className="nav-badge">{badge}</span>}
+                {location.pathname === `/${section.id}` && <i />}
+              </NavLink>
+            );
+          })}
+        </nav>
+
         {/* Role-Based Client Menus: Shown to Guests, Clients, AND Admins with Client permissions */}
         {showClientMenus && (
           <>
@@ -240,6 +334,7 @@ function AppLayout() {
           <div className="parameter-search">
             <Icon name="search" size={16} />
             <input
+              ref={searchInputRef}
               aria-label="Search parameters"
               aria-controls="parameter-search-results"
               autoComplete="off"
@@ -267,6 +362,15 @@ function AppLayout() {
           </div>
 
           <div className="topbar-actions">
+            <button
+              type="button"
+              className="topbar-a11y-btn"
+              onClick={() => setIsShortcutsOpen(true)}
+              title="Accessibility & Keyboard Shortcuts (?)"
+              aria-label="Accessibility and keyboard shortcuts"
+            >
+              A11y / ?
+            </button>
             <button className="topbar-ticket-link" onClick={() => setIsTicketOpen(true)}>
               Report Issue
             </button>
@@ -322,6 +426,11 @@ function AppLayout() {
             <Route path="/storage" element={<StoragePage />} />
             <Route path="/connectivity" element={<ConnectivityPage />} />
             <Route path="/devices" element={<DevicesPage />} />
+            <Route path="/telemetry" element={<TelemetryPage />} />
+            <Route path="/processes" element={<ProcessesPage />} />
+            <Route path="/health" element={<HealthAlertsPage />} />
+            <Route path="/reports" element={<ReportsComparePage />} />
+            <Route path="/intelligence" element={<IntelligencePluginsPage />} />
             <Route
               path="/tickets"
               element={
@@ -414,6 +523,14 @@ function AppLayout() {
         isOpen={isExportOpen}
         onClose={() => setIsExportOpen(false)}
         hardware={hardware}
+      />
+
+      {/* Keyboard Shortcuts & Accessibility Mode */}
+      <ShortcutsModal
+        isOpen={isShortcutsOpen}
+        onClose={() => setIsShortcutsOpen(false)}
+        prefs={a11yPrefs}
+        onChangePrefs={setA11yPrefs}
       />
     </div>
   );

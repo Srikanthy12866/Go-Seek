@@ -2,17 +2,20 @@ const systemInformation = require('systeminformation');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { isWindows, isLinux, isMac, readSafely, pick } = require('../platform.cjs');
+const { readConnectivityExtraTelemetry } = require('../linuxTelemetry.cjs');
 
 async function getConnectivityData() {
-  const [networkInterfaces, networkStats] = await Promise.all([
+  const [networkInterfaces, networkStats, connectivityExtra] = await Promise.all([
     readSafely(() => systemInformation.networkInterfaces(), []),
     readSafely(() => systemInformation.networkStats(), []),
+    readConnectivityExtraTelemetry(),
   ]);
 
   let netExtended = [];
 
   if (isLinux) {
     const ifaces = (await readSafely(() => fs.readdir('/sys/class/net'), [])).filter((i) => i !== 'lo');
+    const featureByIface = new Map((connectivityExtra.netFeatures || []).map((item) => [item.iface, item]));
     netExtended = await Promise.all(ifaces.map(async (iface) => {
       const dir = path.join('/sys/class/net', iface);
       const [carrier, carrierChanges, txQueueLen, addrAssignType, rxFifo, txFifo, rxDropped, txDropped, sriovTotal, sriovNum, ptpDirs] = await Promise.all([
@@ -28,10 +31,13 @@ async function getConnectivityData() {
         readSafely(() => fs.readFile(path.join(dir, 'device/sriov_numvfs'), 'utf8').then((v) => Number(v.trim())), null),
         readSafely(() => fs.readdir(path.join(dir, 'device/ptp')), []),
       ]);
+      const extras = featureByIface.get(iface) || {};
       return {
         iface, carrier, carrierChanges, txQueueLen, addrAssignType,
         rxFifoErrors: rxFifo, txFifoErrors: txFifo, rxDropped, txDropped,
         sriovTotalVfs: sriovTotal, sriovNumVfs: sriovNum, ptpClocks: ptpDirs,
+        offloadFeatures: extras.offloadFeatures || [],
+        sfpPresent: Boolean(extras.sfpPresent),
       };
     }));
   } else if (isWindows) {

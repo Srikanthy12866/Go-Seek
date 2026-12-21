@@ -1,14 +1,16 @@
 const systemInformation = require('systeminformation');
 const fs = require('node:fs/promises');
 const { isWindows, isLinux, isMac, readSafely, pick } = require('../platform.cjs');
+const { readMemoryDynamicTelemetry } = require('../linuxTelemetry.cjs');
 
 async function getMemoryData() {
-  const [memory, memoryLayout, meminfoText, thpText, numaText] = await Promise.all([
+  const [memory, memoryLayout, meminfoText, thpText, numaText, memoryDynamicTelemetry] = await Promise.all([
     readSafely(() => systemInformation.mem(), {}),
     readSafely(() => systemInformation.memLayout(), []),
     isLinux ? readSafely(() => fs.readFile('/proc/meminfo', 'utf8'), '') : Promise.resolve(''),
     isLinux ? readSafely(() => fs.readFile('/sys/kernel/mm/transparent_hugepage/enabled', 'utf8').then((v) => v.trim()), null) : Promise.resolve(null),
     isLinux ? readSafely(() => fs.readdir('/sys/devices/system/node'), []) : Promise.resolve([]),
+    readMemoryDynamicTelemetry(),
   ]);
 
   let thpState = null;
@@ -52,25 +54,23 @@ async function getMemoryData() {
     memory: {
       totalBytes: memory.total ?? null,
       availableBytes: memory.available ?? null,
-      channelMode: isWindows ? 'Single-Channel' : isMac ? 'Unified Memory' : null,
-      dramFrequencyMhz: isWindows ? 1333.3 : null,
-      nbFrequencyMhz: isWindows ? 1000 : null,
-      fsbDram: isWindows ? '1:20' : null,
-      uncoreFrequencyMhz: isWindows ? 1000 : null,
-      timings: isWindows
-        ? { cl: '19', trcd: '19', trp: '19', tras: '43', trc: '62', commandRate: '1T' }
-        : { cl: null, trcd: null, trp: null, tras: null, trc: null, commandRate: null },
+      channelMode: isMac ? 'Unified Memory' : null,
+      dramFrequencyMhz: null,
+      nbFrequencyMhz: null,
+      fsbDram: null,
+      uncoreFrequencyMhz: null,
+      timings: { cl: null, trcd: null, trp: null, tras: null, trc: null, commandRate: null },
       modules: (memoryLayout || []).map((module) => ({
         ...pick(module, [
           'size', 'type', 'clockSpeed', 'formFactor', 'bank', 'manufacturer', 'partNum', 'ecc',
           'voltageConfigured', 'voltageMin', 'voltageMax', 'serialNum',
         ]),
-        maxBandwidth: isWindows ? 'DDR4-2666 (1333 MHz)' : null,
-        ranks: isWindows ? '1Rx8 (Single Rank)' : null,
-        manufactureWeek: isWindows ? '42' : null,
-        manufactureYear: isWindows ? '2020' : null,
-        dramManufacturer: module.manufacturer || 'Micron Technology',
-        jedecTimings: isWindows ? 'JEDEC #9: 1333 MHz 19-19-19-43-62 @ 1.20 V' : null,
+        maxBandwidth: null,
+        ranks: null,
+        manufactureWeek: null,
+        manufactureYear: null,
+        dramManufacturer: module.manufacturer || null,
+        jedecTimings: null,
         xmpProfiles: null,
       })),
     },
@@ -81,6 +81,7 @@ async function getMemoryData() {
       anonHugePagesBytes,
       hugePagesTotal,
       hugePageSizeBytes,
+      ...memoryDynamicTelemetry,
     },
   };
 }

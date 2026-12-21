@@ -2,6 +2,10 @@ const systemInformation = require('systeminformation');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { isWindows, isLinux, isMac, readSafely, pick } = require('../platform.cjs');
+const {
+  readDevicesStaticTelemetry,
+  readDevicesDynamicTelemetry,
+} = require('../linuxTelemetry.cjs');
 
 async function readLinuxPciDevices() {
   if (!isLinux) return [];
@@ -106,7 +110,10 @@ async function getDevicesData() {
   let dynamicTelemetry = {};
 
   if (isLinux) {
-    const [cxlDevs, iommuGroups, i2cDevs, spiDevs, spiMasters, ttyDevs, gpioDevs, watchdogDevs, clockCur, clockAvail] = await Promise.all([
+    const [
+      cxlDevs, iommuGroups, i2cDevs, spiDevs, spiMasters, ttyDevs, gpioDevs, watchdogDevs, clockCur, clockAvail,
+      deviceStaticExtra, deviceDynamicExtra,
+    ] = await Promise.all([
       readSafely(() => fs.readdir('/sys/bus/cxl/devices'), []),
       readSafely(() => fs.readdir('/sys/kernel/iommu_groups'), []),
       readSafely(() => fs.readdir('/sys/bus/i2c/devices'), []),
@@ -131,6 +138,8 @@ async function getDevicesData() {
       }, []),
       readSafely(() => fs.readFile('/sys/devices/system/clocksource/clocksource0/current_clocksource', 'utf8').then((v) => v.trim()), null),
       readSafely(() => fs.readFile('/sys/devices/system/clocksource/clocksource0/available_clocksource', 'utf8').then((v) => v.trim()), null),
+      readDevicesStaticTelemetry(),
+      readDevicesDynamicTelemetry(pciDevices),
     ]);
 
     staticTelemetry = {
@@ -144,6 +153,11 @@ async function getDevicesData() {
       watchdogDevs,
       clocksourceCurrent: clockCur,
       clocksourceAvailable: clockAvail,
+      ...deviceStaticExtra,
+    };
+    dynamicTelemetry = {
+      ...deviceDynamicExtra,
+      fans: fanSpeeds,
     };
   } else if (isWindows) {
     staticTelemetry = {
@@ -159,20 +173,24 @@ async function getDevicesData() {
       clocksourceAvailable: 'tsc, hpet, acpi_pm',
     };
     dynamicTelemetry = {
-      activeHardwareIrqs: ['16: Intel xHCI Controller', '17: Intel SATA Controller', '18: Intel I2C Host Controller'],
+      activeHardwareIrqs: null,
+      fans: fanSpeeds,
     };
   } else {
     staticTelemetry = {
       cxlDevs: [],
-      iommuGroupCount: 8,
-      i2cBuses: ['i2c-smc (Apple SMC Bus)'],
-      spiDevices: ['spi-nor (Apple Secure Boot ROM)'],
-      spiMasters: ['apple-spi'],
-      uartPorts: ['/dev/tty.Bluetooth-Incoming-Port'],
-      gpioChips: ['gpio0 (Apple SoC GPIO)'],
-      watchdogDevs: [{ name: 'AppleWDT', identity: 'Apple Watchdog Timer', state: 'active', timeoutSec: '60' }],
-      clocksourceCurrent: 'Apple ARM Generic Timer (24 MHz)',
-      clocksourceAvailable: 'arm_arch_timer',
+      iommuGroupCount: null,
+      i2cBuses: [],
+      spiDevices: [],
+      spiMasters: [],
+      uartPorts: [],
+      gpioChips: [],
+      watchdogDevs: [],
+      clocksourceCurrent: null,
+      clocksourceAvailable: null,
+    };
+    dynamicTelemetry = {
+      fans: fanSpeeds,
     };
   }
 
