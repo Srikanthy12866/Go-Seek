@@ -4,6 +4,10 @@ const path = require('node:path');
 const os = require('node:os');
 const { isWindows, isLinux, isMac, readSafely, pick } = require('../platform.cjs');
 
+/**
+ * Collects system, mainboard, BIOS, firmware, and power-supply telemetry for the current platform.
+ * @returns {Promise<object>} Board, BIOS, static firmware telemetry, and dynamic power-supply data.
+ */
 async function getBoardData() {
   const [system, baseboard, bios, battery] = await Promise.all([
     readSafely(() => systemInformation.system(), {}),
@@ -91,28 +95,31 @@ async function getBoardData() {
     };
   }
 
-  const powerSupplies = [
-    {
-      name: isWindows ? 'AC Adapter / Mains' : 'Mains / Line Power',
+  const powerSupplies = [];
+  if (battery.acConnected != null) {
+    powerSupplies.push({
+      name: 'AC / Mains',
       type: 'Mains',
-      status: battery.acConnected ? 'Online (Plugged In)' : 'Offline (Unplugged)',
+      status: battery.acConnected ? 'Online' : 'Offline',
       online: !!battery.acConnected,
-    },
-    {
+    });
+  }
+  if (battery.hasBattery) {
+    powerSupplies.push({
       name: 'Primary Battery',
       type: 'Battery',
-      status: `${battery.percent ?? 60}% (${battery.isCharging ? 'Charging' : 'Discharging'})`,
+      status: `${battery.percent ?? 'N/A'}% (${battery.isCharging ? 'Charging' : 'Discharging'})`,
       online: true,
-    },
-  ];
+    });
+  }
 
   return {
     system: pick(system, ['manufacturer', 'model', 'version', 'sku', 'virtual', 'virtualHost']),
     mainboard: {
       ...pick(baseboard, ['manufacturer', 'model', 'version', 'memMax', 'memSlots']),
-      chipset: isWindows ? 'Intel 400 Series / 10th Gen Ice Lake-U PCH-LP' : isMac ? 'Apple SoC Fabric' : null,
-      southbridge: isWindows ? 'Intel Ice Lake PCH-LP LPC/eSPI Bridge' : null,
-      lpcio: isWindows ? 'Microchip / ITE Embedded Controller (Dell EC)' : null,
+      chipset: isMac ? 'Apple SoC Fabric' : null,
+      southbridge: null,
+      lpcio: null,
       hostBridges,
     },
     bios: {

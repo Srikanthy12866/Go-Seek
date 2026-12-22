@@ -2,13 +2,19 @@ const systemInformation = require('systeminformation');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { isWindows, isLinux, isMac, readSafely, pick } = require('../platform.cjs');
+const { readStorageExtraTelemetry } = require('../linuxTelemetry.cjs');
 
+/**
+ * Collects disk layout, block devices, filesystems, I/O rates, and block/NVMe queue telemetry.
+ * @returns {Promise<object>} Storage inventory, live I/O rates, and dynamic telemetry payload.
+ */
 async function getStorageData() {
-  const [diskLayout, blockDevices, filesystems, storageIO] = await Promise.all([
+  const [diskLayout, blockDevices, filesystems, storageIO, storageExtra] = await Promise.all([
     readSafely(() => systemInformation.diskLayout(), []),
     readSafely(() => systemInformation.blockDevices(), []),
     readSafely(() => systemInformation.fsSize(), []),
     readSafely(() => systemInformation.fsStats(), {}),
+    readStorageExtraTelemetry(),
   ]);
 
   let blockQueues = [];
@@ -104,6 +110,7 @@ async function getStorageData() {
     dynamicTelemetry: {
       blockQueues,
       nvmeControllers,
+      nvmeHealth: storageExtra.nvmeHealth || [],
     },
   };
 }

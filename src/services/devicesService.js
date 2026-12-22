@@ -1,3 +1,7 @@
+/**
+ * Fetches USB, PCI, battery, and sensor telemetry via Electron IPC, snapshot, or browser fallback.
+ * @returns {Promise<object>} Devices telemetry payload with runtime metadata.
+ */
 export async function fetchDevicesData() {
   if (window.deviceHardware?.getDevices) {
     try {

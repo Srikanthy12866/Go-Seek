@@ -19,6 +19,11 @@ const windowsExcludedProcesses = new Set([
 
 let applicationSessionCache = new Map();
 
+/**
+ * Filters Linux processes to active graphical applications for the current user.
+ * @param {Array<object>} [processList=[]] - Raw process list from systeminformation.
+ * @returns {Promise<Array<object>>} Up to 100 graphical applications sorted by CPU usage.
+ */
 async function readLinuxApplications(processList = []) {
   const currentUser = os.userInfo().username;
   const goSeekProcessTree = new Set([process.pid]);
@@ -75,6 +80,11 @@ async function readLinuxApplications(processList = []) {
   return applications.filter(Boolean).sort((left, right) => (right.cpuPercent || 0) - (left.cpuPercent || 0)).slice(0, 100);
 }
 
+/**
+ * Filters and normalizes Windows processes into user-facing application entries.
+ * @param {Array<object>} [processList=[]] - Raw process list from systeminformation.
+ * @returns {Array<object>} Up to 100 applications sorted by weighted CPU and memory usage.
+ */
 function readWindowsApplications(processList = []) {
   return processList
     .filter((p) => p && p.name && !windowsExcludedProcesses.has(p.name.toLowerCase()))
@@ -92,6 +102,11 @@ function readWindowsApplications(processList = []) {
     .slice(0, 100);
 }
 
+/**
+ * Filters and normalizes macOS processes into user-facing application entries.
+ * @param {Array<object>} [processList=[]] - Raw process list from systeminformation.
+ * @returns {Array<object>} Up to 100 applications sorted by CPU usage.
+ */
 function readDarwinApplications(processList = []) {
   const darwinExcluded = new Set(['launchd', 'kernel_task', 'syslogd', 'UserEventAgent', 'distnoted', 'cfprefsd']);
   return processList
@@ -110,6 +125,10 @@ function readDarwinApplications(processList = []) {
     .slice(0, 100);
 }
 
+/**
+ * Collects running application telemetry for the current OS platform.
+ * @returns {Promise<{applicationsSupported: boolean, applications: Array<object>}>} Application list payload.
+ */
 async function getApplicationsData() {
   const snapshot = await readSafely(() => systemInformation.processes(), { list: [] });
   const processList = snapshot.list || [];

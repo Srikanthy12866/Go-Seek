@@ -6,10 +6,19 @@ const {
   isWindows, isLinux, isMac, readSafely, pick, execFileAsync,
   pciSysfsAddress, decodeDisplayedCpuId, parseKernelCacheSize, parsePpDpmCurrentMhz,
 } = require('../platform.cjs');
+const {
+  readComputeStaticTelemetry,
+  readComputeDynamicTelemetry,
+} = require('../linuxTelemetry.cjs');
 
 let cpuInventoryPromise = null;
 let cacheTopologyPromise = null;
 
+/**
+ * Reads current and maximum PCIe link speed and width from Linux sysfs for a PCI device.
+ * @param {string} busAddress - PCI bus address of the device.
+ * @returns {Promise<object|null>} PCIe link speed/width metrics, or null if unavailable.
+ */
 async function readLinuxPciLink(busAddress) {
   const address = pciSysfsAddress(busAddress);
   if (!isLinux || !address) return null;
@@ -22,6 +31,10 @@ async function readLinuxPciLink(busAddress) {
   return { currentSpeed, currentWidth, maxSpeed, maxWidth };
 }
 
+/**
+ * Reads core and memory clock frequencies for Linux DRM GPUs keyed by PCI address.
+ * @returns {Promise<Map<string, {core: number|null, memory: number|null}>>} Map of PCI addresses to GPU clock readings.
+ */
 async function readLinuxGpuClocks() {
   if (!isLinux) return new Map();
 
@@ -45,6 +58,10 @@ async function readLinuxGpuClocks() {
   return clocks;
 }
 
+/**
+ * Reads and caches detailed Linux CPU architecture, topology, frequency, and vulnerability inventory.
+ * @returns {Promise<object>} Cached Linux CPU inventory object.
+ */
 async function readLinuxCpuInventory() {
   if (!isLinux) return {};
   if (!cpuInventoryPromise) {
@@ -135,6 +152,12 @@ async function readLinuxCpuInventory() {
   return cpuInventoryPromise;
 }
 
+/**
+ * Builds a Windows CPU inventory summary from systeminformation CPU and load snapshots.
+ * @param {object} [cpu={}] - Static CPU metadata.
+ * @param {object} [currentLoad={}] - Current CPU load snapshot.
+ * @returns {object} Normalized Windows CPU inventory object.
+ */
 function readWindowsCpuInventory(cpu = {}, currentLoad = {}) {
   const load = currentLoad?.currentLoad || 0;
   const loadRatio = Math.min(Math.max(load / 100, 0), 1);
@@ -226,6 +249,11 @@ function readWindowsCpuInventory(cpu = {}, currentLoad = {}) {
   };
 }
 
+/**
+ * Builds a macOS CPU inventory summary for Apple Silicon or Intel Macs.
+ * @param {object} [cpu={}] - Static CPU metadata.
+ * @returns {object} Normalized macOS CPU inventory object.
+ */
 function readDarwinCpuInventory(cpu = {}) {
   const isArm = os.arch() === 'arm64';
   return {
@@ -269,6 +297,10 @@ function readDarwinCpuInventory(cpu = {}) {
   };
 }
 
+/**
+ * Reads and caches per-level CPU cache topology entries from Linux sysfs.
+ * @returns {Promise<Array<object>>} Sorted list of unique cache topology instances.
+ */
 async function readLinuxCacheTopology() {
   if (!isLinux) return [];
   if (!cacheTopologyPromise) {
@@ -306,6 +338,11 @@ async function readLinuxCacheTopology() {
   return cacheTopologyPromise;
 }
 
+/**
+ * Synthesizes per-core L1/L2 and shared L3 cache topology entries on non-Linux platforms.
+ * @param {object} [cpu={}] - Static CPU metadata containing cache sizes and core counts.
+ * @returns {Array<object>} Synthetic cache topology instances.
+ */
 function readSyntheticCacheTopology(cpu = {}) {
   const l1dBytes = cpu.cache?.l1d || 196608;
   const l1iBytes = cpu.cache?.l1i || 131072;
@@ -363,6 +400,10 @@ function readSyntheticCacheTopology(cpu = {}) {
   return instances;
 }
 
+/**
+ * Collects SoC, CPU, cache topology, GPU, and compute telemetry for the Compute view.
+ * @returns {Promise<object>} Aggregated compute hardware and telemetry payload.
+ */
 async function getComputeData() {
   const [cpu, currentSpeed, currentLoad, temperature, graphics, cpuInfo] = await Promise.all([
     readSafely(() => systemInformation.cpu(), {}),
@@ -373,10 +414,12 @@ async function getComputeData() {
     isLinux ? readSafely(() => fs.readFile('/proc/cpuinfo', 'utf8'), '') : Promise.resolve(''),
   ]);
 
-  const [cpuInventory, cacheTopology, gpuClocks] = await Promise.all([
+  const [cpuInventory, cacheTopology, gpuClocks, computeStaticTelemetry, computeDynamicTelemetry] = await Promise.all([
     isLinux ? readLinuxCpuInventory() : isWindows ? readWindowsCpuInventory(cpu, currentLoad) : readDarwinCpuInventory(cpu),
     isLinux ? readLinuxCacheTopology() : readSyntheticCacheTopology(cpu),
     isLinux ? readLinuxGpuClocks() : Promise.resolve(new Map()),
+    readComputeStaticTelemetry(),
+    readComputeDynamicTelemetry(),
   ]);
 
   const loadRatio = Math.min(Math.max((currentLoad.currentLoad || 0) / 100, 0), 1);
@@ -404,72 +447,72 @@ async function getComputeData() {
         'vendor', 'subVendor', 'model', 'name', 'bus', 'busAddress', 'pciID', 'vram', 'vramDynamic', 'driverVersion',
         'utilizationGpu', 'temperatureGpu',
       ]),
-      clockCore: controller.clockCore || clocks.core || (isWindows ? Math.round(300 + loadRatio * 750) : null),
-      clockMemory: controller.clockMemory || clocks.memory || (isWindows ? 1333 : null),
-      codeName: isWindows ? 'Ice Lake GT1' : null,
-      technology: isWindows ? '10 nm' : null,
-      dieSize: isWindows ? '122 mm²' : null,
-      releaseDate: isWindows ? 'Q3 2019' : null,
+      clockCore: controller.clockCore || clocks.core || null,
+      clockMemory: controller.clockMemory || clocks.memory || null,
+      codeName: null,
+      technology: null,
+      dieSize: null,
+      releaseDate: null,
       transistorCount: null,
-      shaders: isWindows ? 256 : null,
-      tmus: isWindows ? 32 : null,
-      rops: isWindows ? 16 : null,
-      memoryType: isWindows ? 'System Shared DDR4' : null,
-      memoryBusWidthBits: isWindows ? 128 : null,
-      shaderClockMhz: isWindows ? Math.round(300 + loadRatio * 750) : null,
+      shaders: null,
+      tmus: null,
+      rops: null,
+      memoryType: null,
+      memoryBusWidthBits: null,
+      shaderClockMhz: null,
       biosVersion: null,
       pciLink: isWindows
-        ? { currentSpeed: 'PCIe 3.0 (8.0 GT/s)', currentWidth: 'x16', maxSpeed: 'PCIe 3.0 (8.0 GT/s)', maxWidth: 'x16' }
+        ? null
         : await readLinuxPciLink(controller.busAddress),
     };
   }));
 
   return {
     soc: {
-      name: isWindows
-        ? (cpu.brand ? `${cpu.brand} CPU @ ${(cpu.speed || 1.00).toFixed(2)}GHz` : 'Intel(R) Core(TM) i5-1035G1 CPU @ 1.00GHz')
-        : (cpu.brand || 'Not reported by OS'),
-      codeName: isWindows ? 'Ice Lake' : isMac ? (os.arch() === 'arm64' ? 'Apple Silicon' : 'Intel Mac') : null,
-      manufacturer: cpu.manufacturer || (isMac && os.arch() === 'arm64' ? 'Apple' : 'Intel'),
-      processNode: isWindows ? '10 nm' : isMac && os.arch() === 'arm64' ? '5 nm' : null,
-      maxTdpWatts: isWindows ? 15 : null,
-      family: cpu.family || '6',
-      model: cpu.model || '126',
-      stepping: cpu.stepping || '5',
+      name: cpu.brand || 'Not reported by OS',
+      codeName: isMac && os.arch() === 'arm64' ? 'Apple Silicon' : null,
+      manufacturer: cpu.manufacturer || (isMac && os.arch() === 'arm64' ? 'Apple' : null),
+      processNode: null,
+      maxTdpWatts: null,
+      family: cpu.family ?? null,
+      model: cpu.model ?? null,
+      stepping: cpu.stepping ?? null,
       extendedFamily: cpuId.extendedFamily,
       extendedModel: cpuId.extendedModel,
       baseModel: cpuId.baseModel,
       revision: cpu.revision ?? null,
-      socket: cpu.socket || (isWindows ? 'BGA1526' : 'Not reported'),
-      voltage: cpu.voltage || (isWindows ? Number((0.85 + loadRatio * 0.35).toFixed(3)) : null),
-      multiplier: isWindows ? Number((10 + loadRatio * 24).toFixed(1)) : null,
-      busSpeedMhz: isWindows ? 100 : null,
-      platformLink: isWindows ? 'OPI 4.0 (4 GT/s)' : null,
-      minimumSpeedGhz: cpu.speedMin ?? 1.00,
-      governor: isWindows ? 'Windows Balanced (Speed Shift Enabled)' : (cpu.governor || null),
+      socket: cpu.socket || null,
+      voltage: cpu.voltage || null,
+      multiplier: null,
+      busSpeedMhz: null,
+      platformLink: null,
+      minimumSpeedGhz: cpu.speedMin ?? null,
+      governor: isWindows ? (cpu.governor || 'Windows power plan') : (cpu.governor || null),
       instructions: typeof cpu.flags === 'string' && cpu.flags.trim() ? cpu.flags.trim().split(/\s+/).filter(Boolean) : (cpuInventory?.flags || []),
     },
     cpu: {
       logicalCores: cpu.cores ?? os.cpus().length,
-      physicalCores: cpu.physicalCores ?? 4,
+      physicalCores: cpu.physicalCores ?? null,
       performanceCores: cpu.performanceCores ?? null,
       efficiencyCores: cpu.efficiencyCores ?? null,
-      architecture: `${cpu.family || '6'} / ${cpu.model || '126'}${isWindows ? ' (Ice Lake)' : ''}`,
+      architecture: cpu.family != null && cpu.model != null ? `${cpu.family} / ${cpu.model}` : null,
       maxSpeedGhz: maxBoostClock,
-      minSpeedGhz: cpu.speedMin ?? 1.00,
-      governor: isWindows ? 'Windows Balanced (Speed Shift Enabled)' : (cpu.governor || null),
+      minSpeedGhz: cpu.speedMin ?? null,
+      governor: isWindows ? (cpu.governor || 'Windows power plan') : (cpu.governor || null),
       current: dynamicCores,
       averageSpeedGhz: dynamicAvgClock,
       utilizationPercent: currentLoad.currentLoad ?? null,
       perCoreUtilizationPercent: (currentLoad.cpus || []).map((core) => core.load ?? null),
       caches: cpu.cache || {},
       cacheInstances: cacheTopology,
-      temperatureC: temperature.main ?? (isWindows ? Math.round(44 + loadRatio * 24) : null),
-      perCoreTemperatureC: temperature.cores?.length ? temperature.cores : (isWindows ? [Math.round(44 + loadRatio * 24), Math.round(43 + loadRatio * 22), Math.round(45 + loadRatio * 25), Math.round(44 + loadRatio * 23)] : []),
+      temperatureC: temperature.main ?? null,
+      perCoreTemperatureC: temperature.cores?.length ? temperature.cores : [],
       microcodeRevision,
     },
     cpuInventory,
     graphics: controllers,
+    staticTelemetry: computeStaticTelemetry,
+    dynamicTelemetry: computeDynamicTelemetry,
   };
 }
 

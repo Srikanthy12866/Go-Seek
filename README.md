@@ -4,14 +4,14 @@ Go Seek reads hardware from the same device that runs the app. It has a React in
 
 ## Quick Start
 
-From the repository root (`shr/`):
+From the repository root (`Go-Seek/`):
 
 ```powershell
 npm install
 npm run desktop
 ```
 
-`npm run desktop` starts the Create React App development server on port 3000 and opens the Electron desktop window. Stop it with `Ctrl+C` in that terminal. If port 3000 is already occupied, stop the other process or use the browser-only command `npm start` (the Electron launcher currently expects port 3000).
+`npm run desktop` starts the Vite development server on port 3000 and opens the Electron desktop window. Stop it with `Ctrl+C` in that terminal. If port 3000 is already occupied, stop the other process or launch Electron directly against the compiled bundle with `npm run desktop:start`.
 
 The browser-only UI can be opened at `http://localhost:3000` after running `npm start`. It intentionally reports that CPU, installed memory, module layout, motherboard and BIOS information are unavailable from browser APIs.
 
@@ -20,9 +20,10 @@ The browser-only UI can be opened at `http://localhost:3000` after running `npm 
 ```text
 Desktop (Windows / macOS / Linux / Raspberry Pi)
 React UI (src/App.js)
-	-> window.deviceHardware.getSnapshot() (electron/preload.cjs)
-	-> IPC: device:get-hardware-snapshot
-	-> systeminformation (electron/main.cjs)
+	-> window.deviceHardware.* (electron/preload.cjs)
+	-> IPC: device:get-hardware-snapshot, telemetry, processes, thermals,
+	        battery, alerts, smart, network-test, monitors, reports, anomalies, plugins
+	-> systeminformation + native sysfs/hwmon/smartctl/ping collectors (electron/*.cjs)
 	-> local OS APIs, drivers and firmware interfaces
 
 Android
@@ -34,41 +35,41 @@ React Native UI (mobile/App.js)
 
 The desktop renderer has `nodeIntegration: false`, `contextIsolation: true` and a sandboxed preload. Do not import Node modules or `systeminformation` from React. Add narrowly scoped IPC methods in the Electron preload/main process if the UI needs another host capability.
 
-Desktop and browser menu pages use React Router `HashRouter` paths (for example `#/compute`). Hash routing works with both the CRA development URL and Electron's packaged `loadFile` URL.
+Desktop and browser menu pages use React Router `HashRouter` paths (for example `#/compute`, `#/telemetry`, `#/health`, `#/reports`, `#/intelligence`). Hash routing works with both the Vite development URL and Electron's packaged `loadFile` URL.
 
 ## Project Map
 
-- `src/App.js`: shared application shell, sidebar routes, parameter search, report actions, and global status.
-- `src/pages/`: one routed page per report menu.
-- `src/context/HardwareContext.js`: shared snapshot polling and CPU frequency history.
-- `src/lib/`: browser fallback collection and shared value formatting.
-- `src/lib/searchParameters.js`: snapshot parameter search and route mapping.
-- `src/components/`: reusable hardware panels and compute dashboard.
-- `src/App.css` and `src/index.css`: web and Electron renderer styling.
-- `src/App.test.js`: React Testing Library coverage for browser fallback, hash navigation, and hardware page rendering.
-- `electron/main.cjs`: Electron lifecycle, hardware snapshot collection, IPC handler, window security, and development/packaged loading.
-- `electron/preload.cjs`: exposes the read-only `window.deviceHardware.getSnapshot()` bridge.
+- `src/App.js`: shared application shell, sidebar routes, parameter search, keyboard shortcuts, accessibility mode, and global status.
+- `src/pages/`: routed pages for core hardware tabs (`OverviewPage`, `ComputePage`, `ApplicationsPage`, `MemoryPage`, `BoardPage`, `DisplayPage`, `StoragePage`, `ConnectivityPage`, `DevicesPage`, `EnvironmentPage`) and Phase 1–4 diagnostics suite (`TelemetryPage`, `ProcessesPage`, `HealthAlertsPage`, `ReportsComparePage`, `IntelligencePluginsPage`).
+- `src/context/HardwareContext.js`: shared snapshot polling, CPU frequency history, live telemetry ring buffer, alert badge counts, and anomaly event subscriptions.
+- `src/lib/`: browser fallback collection, shared value formatting, parameter search (`searchParameters.js`), privacy redaction (`privacy.js`), snapshot comparison (`compareSnapshots.js`), and accessibility/shortcuts (`accessibility.js`).
+- `src/components/`: reusable hardware panels, `ComputeDashboard`, `TelemetryChart`, `ReportExportModal`, and `ShortcutsModal`.
+- `src/App.css` and `src/index.css`: web and Electron renderer styling, including high-contrast, large-text, reduced-motion, and focus-ring accessibility modes.
+- `src/App.test.js`, `src/RoadmapPhases.test.js`, `src/electronModules.test.js`: Vitest + React Testing Library coverage for browser fallback, desktop telemetry, all Phase 1–4 UI pages, and Electron backend modules.
+- `electron/main.cjs`: Electron lifecycle, hardware snapshot collection, background telemetry/alert/anomaly/report-scheduler orchestration, IPC handlers, tray, and window security.
+- `electron/preload.cjs`: exposes the sandboxed `window.deviceHardware` IPC bridge.
+- `electron/*.cjs`: modular host collectors and engines (`telemetrySampler.cjs`, `processes.cjs`, `thermals.cjs`, `batteryHealth.cjs`, `alerts.cjs`, `smart.cjs`, `networkTest.cjs`, `monitors.cjs`, `privacy.cjs`, `scheduler.cjs`, `anomalies.cjs`, `plugins.cjs`, `store.cjs`, `metrics.cjs`).
 - `mobile/App.js`: separate React Native SOP interface and polling loop.
 - `mobile/modules/sop-hardware/`: local Expo module with Android Kotlin collector.
 - `mobile/README.md`: Android SDK/development build requirements and native field limitations.
 
 ## Desktop Development
 
-Prerequisites: Node.js/npm and the native build tools required by Electron for the host OS. On Windows, run PowerShell or a terminal from `shr/`.
+Prerequisites: Node.js/npm and the native build tools required by Electron for the host OS. Run from `Go-Seek/`:
 
 ```powershell
 npm install
 npm run desktop
 ```
 
-The Electron main process answers `device:get-hardware-snapshot` requests. The React UI polls once per second while the app is open. Manual refresh is also available. Run the usual web-only checks with:
+The Electron main process answers `device:get-hardware-snapshot` and Phase 1–4 diagnostic IPC requests, while a 2-second background ring buffer feeds historical charts, threshold alerts, and anomaly detection. Run tests and production builds with:
 
 ```powershell
-npm test -- --watchAll=false --runInBand
+npm test
 npm run build
 ```
 
-`npm start` starts only the browser UI. `npm run desktop` starts both the React development server and Electron. `npm run build` creates the static React bundle consumed by packaged Electron builds.
+`npm start` starts only the browser UI via Vite. `npm run desktop` starts both Vite and Electron. `npm run desktop:start` launches Electron against an existing `build/` bundle. `npm run build` creates the static bundle consumed by packaged Electron builds.
 
 ## Desktop Packaging
 
@@ -143,23 +144,23 @@ Reminder for me: Not to describe the app as running on "any OS" until that OS ha
 ## Roadmap & Phased Implementation Plan
 
 ### Phase 1 — Real-Time Telemetry & Core Diagnostics
-- Historical CPU, GPU, RAM, disk, and network charts
-- Process-level resource monitor
-- Temperature and fan-speed monitoring
-- Battery health and charge-cycle tracking
+- [x] Historical CPU, GPU, RAM, disk, and network charts (`electron/telemetrySampler.cjs`, `src/pages/TelemetryPage.js`, `src/components/TelemetryChart.js`)
+- [x] Process-level resource monitor (`electron/processes.cjs`, `src/pages/ProcessesPage.js`)
+- [x] Temperature and fan-speed monitoring (`electron/thermals.cjs`, `src/pages/TelemetryPage.js`)
+- [x] Battery health and charge-cycle tracking (`electron/batteryHealth.cjs`, `src/pages/TelemetryPage.js`)
 
 ### Phase 2 — Hardware Health, Alerts & Network Testing
-- Custom hardware threshold alerts
-- Disk SMART health monitoring
-- Network speed, latency, and packet-loss testing
-- Multi-monitor system overview
+- [x] Custom hardware threshold alerts (`electron/alerts.cjs`, `src/pages/HealthAlertsPage.js`)
+- [x] Disk SMART health monitoring (`electron/smart.cjs`, `src/pages/HealthAlertsPage.js`)
+- [x] Network speed, latency, and packet-loss testing (`electron/networkTest.cjs`, `src/pages/HealthAlertsPage.js`)
+- [x] Multi-monitor system overview (`electron/monitors.cjs`, `src/pages/DisplayPage.js`)
 
 ### Phase 3 — Reporting, Comparison & Accessibility
-- Scheduled diagnostic reports
-- Privacy-controlled report sharing
-- Snapshot comparison across devices
-- Keyboard shortcuts and accessibility mode
+- [x] Scheduled diagnostic reports (`electron/scheduler.cjs`, `src/pages/ReportsComparePage.js`)
+- [x] Privacy-controlled report sharing (`electron/privacy.cjs`, `src/lib/privacy.js`, `src/components/ReportExportModal.jsx`, `src/pages/ReportsComparePage.js`)
+- [x] Snapshot comparison across devices (`src/lib/compareSnapshots.js`, `src/pages/ReportsComparePage.js`)
+- [x] Keyboard shortcuts and accessibility mode (`src/lib/accessibility.js`, `src/components/ShortcutsModal.js`)
 
 ### Phase 4 — Intelligence & Extensibility
-- Hardware anomaly detection
-- Plugin support for additional sensors
+- [x] Hardware anomaly detection (`electron/anomalies.cjs`, `src/pages/IntelligencePluginsPage.js`)
+- [x] Plugin support for additional sensors (`electron/plugins.cjs`, `src/pages/IntelligencePluginsPage.js`)

@@ -4,6 +4,9 @@ import { useHardware } from '../context/HardwareContext';
 import { formatMemoryBytes } from '../lib/formatters';
 import { fetchApplicationsData } from '../services/applicationsService';
 
+/**
+ * Desktop-only page displaying active user graphical applications with search, sorting, and CPU/RAM utilization meters.
+ */
 export default function ApplicationsPage() {
   const { hardware } = useHardware();
   const [menuData, setMenuData] = useState(null);

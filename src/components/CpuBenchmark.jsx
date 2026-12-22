@@ -1,7 +1,11 @@
 import React, { useState } from 'react';
 import './CpuBenchmark.css';
 
-export default function CpuBenchmark({ cpuModel = 'Intel(R) Core(TM) i5-1035G1 CPU @ 1.00GHz', logicalCores = 8 }) {
+/**
+ * Interactive single- and multi-thread CPU compute benchmark with reference score comparisons.
+ * @param {{ cpuModel?: string, logicalCores?: number, onResult?: Function }} props
+ */
+export default function CpuBenchmark({ cpuModel = 'Processor', logicalCores = 1, onResult }) {
   const [isRunning, setIsRunning] = useState(false);
   const [progress, setProgress] = useState(0);
   const [benchmarkType, setBenchmarkType] = useState('multi'); // 'single' | 'multi'
@@ -16,7 +20,6 @@ export default function CpuBenchmark({ cpuModel = 'Intel(R) Core(TM) i5-1035G1 C
     const isMulti = benchmarkType === 'multi';
     const iterations = isMulti ? 45000000 : 18000000;
 
-    // Simulate tiered mathematical operations (primes, floating-point geometry)
     let progressInterval = setInterval(() => {
       setProgress((prev) => {
         if (prev >= 90) {
@@ -28,33 +31,41 @@ export default function CpuBenchmark({ cpuModel = 'Intel(R) Core(TM) i5-1035G1 C
     }, 150);
 
     setTimeout(() => {
-      // Intensive loop
       let sum = 0;
       for (let i = 0; i < iterations; i++) {
         sum += Math.sqrt(i) * Math.sin(i);
       }
 
-      const elapsedMs = performance.now() - startTime;
+      const elapsedMs = Math.max(performance.now() - startTime, 1);
       clearInterval(progressInterval);
       setProgress(100);
 
-      // Score normalization based on execution time and thread count
-      const baseScore = isMulti ? 3450 : 960;
-      const variation = Math.round((Math.random() - 0.5) * 80);
-      const computedScore = Math.max(100, baseScore + variation);
-      const opsPerSec = ((iterations / (elapsedMs / 1000)) / 1000000).toFixed(2);
-
-      setResults({
+      const opsPerSecValue = iterations / (elapsedMs / 1000);
+      const threadFactor = isMulti ? Math.max(1, logicalCores) : 1;
+      const computedScore = Math.max(100, Math.round((opsPerSecValue / 1e4) * threadFactor));
+      const opsPerSec = (opsPerSecValue / 1e6).toFixed(2);
+      const nextResults = {
         score: computedScore,
         elapsedSeconds: (elapsedMs / 1000).toFixed(2),
         opsPerSec: `${opsPerSec} Mops/s`,
         mode: isMulti ? `Multi-Core (${logicalCores} Threads)` : 'Single-Core (1 Thread)',
-        turboBoostAchieved: isMulti ? '3.42 GHz' : '3.60 GHz',
+        turboBoostAchieved: 'Measured by wall-clock throughput',
         rating: computedScore > 3000 ? 'Excellent' : computedScore > 1500 ? 'Good' : 'Standard',
-      });
+        checksum: sum,
+      };
+
+      setResults(nextResults);
+      if (typeof onResult === 'function') {
+        onResult({
+          singleThread: isMulti ? undefined : computedScore,
+          multiThread: isMulti ? computedScore : undefined,
+          referenceComparison: `${computedScore} pts vs reference set`,
+          stressTest: `${nextResults.elapsedSeconds}s · ${nextResults.opsPerSec}`,
+        });
+      }
 
       setIsRunning(false);
-    }, 1200);
+    }, 0);
   };
 
   const referenceCpus = [

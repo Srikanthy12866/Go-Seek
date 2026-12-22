@@ -1,3 +1,7 @@
+/**
+ * Reads a hardware snapshot from the Electron desktop bridge or falls back to browser Web APIs.
+ * @returns {Promise<object>} Normalized hardware/environment snapshot with an `updatedAt` timestamp.
+ */
 export const readHardware = async () => {
   if (window.deviceHardware?.getSnapshot) {
     const snapshot = await window.deviceHardware.getSnapshot();

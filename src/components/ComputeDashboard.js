@@ -2,6 +2,10 @@ import { useState } from 'react';
 import { DataPanel } from './HardwareUI';
 import { formatFrequency, formatPercent } from '../lib/formatters';
 
+/**
+ * Renders live CPU utilization/clock trend charts, per-core meters, and GPU activity bars.
+ * @param {{ hardware: Object, history?: Array, compact?: boolean }} props
+ */
 export default function ComputeDashboard({ hardware, history = [], compact = false }) {
   const [chartMode, setChartMode] = useState('utilization'); // 'utilization' (Task Manager waveform) | 'frequency'
   const cpu = hardware.cpu;

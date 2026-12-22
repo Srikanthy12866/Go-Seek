@@ -1,7 +1,8 @@
 {
   "name": "go-seek",
-  "version": "0.1.1",
+  "version": "1.0.0",
   "private": true,
+  "type": "module",
   "homepage": ".",
   "main": "electron/main.cjs",
   "desktopName": "Go Seek",
@@ -13,29 +14,23 @@
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
     "react-router-dom": "^6.30.6",
-    "react-scripts": "5.0.1",
     "systeminformation": "^5.33.15",
     "web-vitals": "^2.1.4"
   },
   "scripts": {
-    "start": "react-scripts start",
-    "build": "react-scripts build",
-    "test": "react-scripts test",
-    "desktop": "concurrently -k -n ui,desktop \"cross-env BROWSER=none react-scripts start\" \"wait-on http://localhost:3000 && cross-env ELECTRON_RUN_AS_NODE= ELECTRON_START_URL=http://localhost:3000 electron . --no-sandbox\"",
+    "start": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "desktop": "concurrently -k -n ui,desktop \"vite\" \"wait-on http://localhost:3000 && cross-env ELECTRON_RUN_AS_NODE= ELECTRON_START_URL=http://localhost:3000 electron . --no-sandbox\"",
     "desktop:start": "cross-env ELECTRON_RUN_AS_NODE= electron . --no-sandbox",
     "desktop:app": "cross-env ELECTRON_RUN_AS_NODE= electron . --no-sandbox",
     "desktop:build": "npm run build && electron-builder",
     "desktop:win": "npm run build && electron-builder --win",
     "desktop:win:x64": "npm run build && electron-builder --win --x64",
     "desktop:win:dir": "npm run build && electron-builder --win --dir",
-    "desktop:linux-arm64": "npm run build && electron-builder --linux AppImage deb --arm64",
-    "eject": "react-scripts eject"
-  },
-  "eslintConfig": {
-    "extends": [
-      "react-app",
-      "react-app/jest"
-    ]
+    "desktop:linux-arm64": "npm run build && electron-builder --linux AppImage deb --arm64"
   },
   "browserslist": {
     "production": [
@@ -50,10 +45,14 @@
     ]
   },
   "devDependencies": {
+    "@vitejs/plugin-react": "^4.7.0",
     "concurrently": "^10.0.5",
     "cross-env": "^10.1.0",
     "electron": "^44.5.1",
     "electron-builder": "^26.15.3",
+    "jsdom": "^26.1.0",
+    "vite": "^6.3.5",
+    "vitest": "^3.2.4",
     "wait-on": "^9.5.1"
   },
   "build": {

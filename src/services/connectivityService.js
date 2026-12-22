@@ -1,3 +1,7 @@
+/**
+ * Fetches network interface and traffic telemetry via Electron IPC, snapshot, or browser fallback.
+ * @returns {Promise<object>} Connectivity telemetry payload with runtime metadata.
+ */
 export async function fetchConnectivityData() {
   if (window.deviceHardware?.getConnectivity) {
     try {

@@ -4,6 +4,9 @@ import { useHardware } from '../context/HardwareContext';
 import { formatCapacity, formatOptional } from '../lib/formatters';
 import { fetchBoardData } from '../services/boardService';
 
+/**
+ * Desktop-only page presenting mainboard, BIOS/UEFI firmware, platform security/BMC, and GPU PCIe interface details.
+ */
 export default function BoardPage() {
   const { hardware } = useHardware();
   const [menuData, setMenuData] = useState(null);
@@ -16,7 +19,14 @@ export default function BoardPage() {
     return () => { mounted = false; };
   }, []);
 
-  const activeHardware = menuData ? { ...hardware, ...menuData } : hardware;
+  const activeHardware = menuData
+    ? {
+        ...hardware,
+        ...menuData,
+        staticTelemetry: { ...(hardware?.staticTelemetry || {}), ...(menuData.staticTelemetry || {}) },
+        dynamicTelemetry: { ...(hardware?.dynamicTelemetry || {}), ...(menuData.dynamicTelemetry || {}) },
+      }
+    : hardware;
   if (!activeHardware) return null;
   if (activeHardware.runtime !== 'desktop') return <DataPanel title="Board & BIOS" icon="display"><DataRow label="Access" value="Board and firmware details require the desktop app." /></DataPanel>;
 
@@ -48,7 +58,7 @@ export default function BoardPage() {
       <DataRow label="Platform trust chain (PCR banks)" value={activeHardware.staticTelemetry?.tpmPcrBanks?.length ? activeHardware.staticTelemetry.tpmPcrBanks.join(', ') : 'Unavailable (no active TPM PCR banks)'} />
       <DataRow label="Baseboard Management Controller (BMC) IP" value={activeHardware.staticTelemetry?.ipmiPresent || 'No IPMI BMC interface'} />
       <DataRow label="IPMI Sensor Data Repository (SDR)" value={activeHardware.staticTelemetry?.ipmiPresent ? 'IPMI device present' : 'Not applicable on client platform'} />
-      <DataRow label="Chassis intrusion sensor state" value="0 alarms" />
+      <DataRow label="Chassis intrusion sensor state" value={activeHardware.staticTelemetry?.chassisIntrusion?.length ? activeHardware.staticTelemetry.chassisIntrusion.map(s => `${s.sensor}: ${s.alarm ? 'ALARM' : 'OK'}`).join(' · ') : 'No chassis intrusion sensors reported'} />
       <DataRow label="Redundant power supply (PSU) status" value={activeHardware.dynamicTelemetry?.powerSupplies?.length ? activeHardware.dynamicTelemetry.powerSupplies.map(p => `${p.name} (${p.type}): ${p.status || (p.online ? 'Online' : 'Offline')}`).join(' · ') : 'Standard ATX / internal supply'} />
     </DataPanel>
     <DataPanel title="Graphics interface" icon="display">

@@ -1,11 +1,15 @@
 import { useEffect, useState } from 'react';
 import { DataPanel, DataRow } from '../components/HardwareUI';
+import TelemetryChart from '../components/TelemetryChart';
 import { useHardware } from '../context/HardwareContext';
 import { formatBytes, formatOptional, formatVoltage } from '../lib/formatters';
 import { fetchMemoryData } from '../services/memoryService';
 
+/**
+ * Memory page displaying live RAM/swap utilization, memory controller timings, SPD modules, and NUMA/ECC telemetry.
+ */
 export default function MemoryPage() {
-  const { hardware } = useHardware();
+  const { hardware, telemetryHistory } = useHardware();
   const [menuData, setMenuData] = useState(null);
 
   useEffect(() => {
@@ -16,13 +20,34 @@ export default function MemoryPage() {
     return () => { mounted = false; };
   }, []);
 
-  const activeHardware = menuData ? { ...hardware, ...menuData } : hardware;
+  const activeHardware = hardware
+    ? {
+        ...(menuData || {}),
+        ...hardware,
+        memory: { ...(menuData?.memory || {}), ...(hardware.memory || {}) },
+        dynamicTelemetry: { ...(menuData?.dynamicTelemetry || {}), ...(hardware.dynamicTelemetry || {}) },
+      }
+    : menuData;
   if (!activeHardware) return null;
   if (activeHardware.runtime !== 'desktop') return <DataPanel title="Memory" icon="chip"><DataRow label="Installed memory" value={activeHardware.memory} /><DataRow label="Module details" value="Not exposed by browser APIs." /></DataPanel>;
 
   const modules = activeHardware.memory?.modules || [];
   const memoryTypes = [...new Set(modules.map(module => module.type).filter(Boolean))].join(' / ');
-  return <div className="panel-grid">
+  return <div className="phase-stack">
+    <DataPanel title="Live memory & swap telemetry" icon="chip" className="full-width">
+      <TelemetryChart
+        title="RAM & Swap Utilization"
+        subtitle="Live 1s telemetry stream"
+        samples={telemetryHistory.slice(-60)}
+        maxY={100}
+        formatValue={(v) => `${v.toFixed(1)}%`}
+        series={[
+          { id: 'ram', label: 'RAM', color: '#38bdf8', accessor: (s) => s.memory?.usedPct },
+          { id: 'swap', label: 'Swap', color: '#f59e0b', accessor: (s) => s.memory?.swapPct },
+        ]}
+      />
+    </DataPanel>
+    <div className="panel-grid">
     <DataPanel title="Memory controller" icon="chip">
       <DataRow label="Installed / available" value={`${formatBytes(activeHardware.memory?.totalBytes)} / ${formatBytes(activeHardware.memory?.availableBytes)}`} />
       <DataRow label="Memory type" value={memoryTypes || 'Not reported'} />
@@ -65,5 +90,6 @@ export default function MemoryPage() {
       <DataRow label="Hardware memory scrubbing rate" value={activeHardware.dynamicTelemetry?.edacControllers?.length ? activeHardware.dynamicTelemetry.edacControllers.map(m => `${m.mc}: ${m.scrubRate || 'N/A'}`).join(' · ') : 'No EDAC memory controller active'} />
       <DataRow label="Uncorrected / corrected ECC error count" value={activeHardware.dynamicTelemetry?.edacControllers?.length ? activeHardware.dynamicTelemetry.edacControllers.map(m => `${m.mc}: UE ${m.ueCount ?? 0} · CE ${m.ceCount ?? 0}`).join(' · ') : '0 errors (EDAC inactive or non-ECC RAM)'} />
     </DataPanel>
+    </div>
   </div>;
 }

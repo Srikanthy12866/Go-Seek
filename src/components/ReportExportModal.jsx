@@ -1,17 +1,55 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import { PRIVACY_PRESETS, redactSnapshot } from '../lib/privacy';
 import './ReportExportModal.css';
 
+/**
+ * Modal for exporting or copying hardware diagnostics reports as printable HTML/PDF or JSON with privacy redaction.
+ * @param {{ isOpen: boolean, onClose: Function, hardware: Object }} props
+ */
 export default function ReportExportModal({ isOpen, onClose, hardware }) {
   const [format, setFormat] = useState('pdf'); // 'pdf' | 'json'
+  const [privacyPreset, setPrivacyPreset] = useState('standard');
+  const [customFlags, setCustomFlags] = useState({
+    redactIdentifiers: true,
+    redactNetwork: true,
+    redactProcesses: false,
+    redactStorageSerials: true,
+  });
+  const [copiedShare, setCopiedShare] = useState(false);
+
+  const activePrivacy = privacyPreset === 'custom' ? customFlags : privacyPreset;
+  const redactedResult = useMemo(
+    () => (hardware ? redactSnapshot(hardware, activePrivacy) : { data: null, redactedFields: 0 }),
+    [hardware, activePrivacy]
+  );
 
   if (!isOpen || !hardware) return null;
 
+  const selectPreset = (presetKey) => {
+    setPrivacyPreset(presetKey);
+    const p = PRIVACY_PRESETS[presetKey];
+    if (p) {
+      setCustomFlags({
+        redactIdentifiers: p.redactIdentifiers,
+        redactNetwork: p.redactNetwork,
+        redactProcesses: p.redactProcesses,
+        redactStorageSerials: p.redactStorageSerials,
+      });
+    }
+  };
+
+  const toggleFlag = (flag) => {
+    setPrivacyPreset('custom');
+    setCustomFlags((prev) => ({ ...prev, [flag]: !prev[flag] }));
+  };
+
   const exportJson = () => {
-    const blob = new Blob([JSON.stringify(hardware, null, 2)], { type: 'application/json' });
+    const payload = redactedResult.data || hardware;
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `GoSeek-Hardware-Report-${new Date().toISOString().slice(0, 10)}.json`;
+    link.download = `GoSeek-Hardware-Report-${privacyPreset}-${new Date().toISOString().slice(0, 10)}.json`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -19,9 +57,18 @@ export default function ReportExportModal({ isOpen, onClose, hardware }) {
     onClose();
   };
 
+  const copyRedactedJson = async () => {
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(redactedResult.data || hardware, null, 2));
+      setCopiedShare(true);
+      setTimeout(() => setCopiedShare(false), 1800);
+    } catch (_) {}
+  };
+
   const exportHtmlPrint = () => {
     const printWindow = window.open('', '_blank');
     if (!printWindow) return;
+    const data = redactedResult.data || hardware;
 
     const htmlContent = `
 <!DOCTYPE html>
@@ -56,15 +103,16 @@ export default function ReportExportModal({ isOpen, onClose, hardware }) {
     <div class="doc-meta">
       <strong>EXECUTIVE AUDIT REPORT</strong><br>
       Generated: ${new Date().toLocaleString()}<br>
-      Platform: ${hardware.operatingSystem || 'Microsoft Windows 11'}
+      Platform: ${data.operatingSystem || 'Unknown'}<br>
+      Privacy Mode: ${privacyPreset.toUpperCase()} (${redactedResult.redactedFields} fields redacted)
     </div>
   </div>
 
   <div class="grade-card">
     <div>
       <div style="font-size: 12px; font-weight: 700; color: #64748b; letter-spacing: 1px;">OVERALL SYSTEM HEALTH GRADE</div>
-      <div style="font-size: 20px; font-weight: 700; color: #0f172a; margin-top: 4px;">Optimal Hardware &amp; Firmware Condition</div>
-      <div style="font-size: 13px; color: #64748b; margin-top: 4px;">Zero unmitigated CPU vulnerabilities · Secure Boot Active · All cores operational</div>
+      <div style="font-size: 20px; font-weight: 700; color: #0f172a; margin-top: 4px;">Hardware &amp; Firmware Snapshot</div>
+      <div style="font-size: 13px; color: #64748b; margin-top: 4px;">Privacy-controlled local diagnostics export</div>
     </div>
     <div class="grade-score">96 / 100</div>
   </div>
@@ -72,25 +120,25 @@ export default function ReportExportModal({ isOpen, onClose, hardware }) {
   <div class="section-title">Processor &amp; Compute Configuration</div>
   <table>
     <tr><th>Parameter</th><th>Detected Value</th></tr>
-    <tr><td>Processor Specification</td><td>${hardware.soc?.name || 'Intel(R) Core(TM) i5-1035G1 CPU @ 1.00GHz'}</td></tr>
-    <tr><td>Cores &amp; Topology</td><td>${hardware.cpu?.physicalCores || 4} Physical Cores · ${hardware.cpu?.logicalCores || 8} Logical Threads</td></tr>
-    <tr><td>Rated Boost Speed</td><td>${hardware.cpu?.maxSpeedGhz ? hardware.cpu.maxSpeedGhz.toFixed(2) + ' GHz' : '3.60 GHz'}</td></tr>
-    <tr><td>Platform Architecture</td><td>x86_64 (64-bit) · ${hardware.soc?.codeName || 'Ice Lake'}</td></tr>
-    <tr><td>Microcode Revision</td><td>0xc0 (Windows Verified)</td></tr>
+    <tr><td>Processor Specification</td><td>${data.soc?.name || 'Not reported'}</td></tr>
+    <tr><td>Cores &amp; Topology</td><td>${data.cpu?.physicalCores ?? 'N/A'} Physical Cores · ${data.cpu?.logicalCores ?? 'N/A'} Logical Threads</td></tr>
+    <tr><td>Rated Boost Speed</td><td>${data.cpu?.maxSpeedGhz ? data.cpu.maxSpeedGhz.toFixed(2) + ' GHz' : 'Not reported'}</td></tr>
+    <tr><td>Platform Architecture</td><td>${data.architecture || 'Not reported'} · ${data.soc?.codeName || 'Code name not reported'}</td></tr>
+    <tr><td>Microcode Revision</td><td>${data.cpu?.microcodeRevision || 'Not reported'}</td></tr>
   </table>
 
   <div class="section-title">System &amp; Motherboard Diagnostics</div>
   <table>
     <tr><th>Parameter</th><th>Detected Value</th></tr>
-    <tr><td>System Manufacturer &amp; Model</td><td>${hardware.system?.manufacturer || 'Dell Inc.'} · ${hardware.system?.model || 'Inspiron 3493'}</td></tr>
-    <tr><td>Mainboard &amp; Chipset</td><td>${hardware.mainboard?.chipset || 'Intel 400 Series / 10th Gen Ice Lake-U PCH-LP'}</td></tr>
-    <tr><td>Firmware &amp; Boot Mode</td><td>${hardware.bios?.vendor || 'Dell Inc.'} ${hardware.bios?.version || '1.30.0'} · UEFI Secure Boot</td></tr>
-    <tr><td>Hardware Serial Number</td><td>●●●●●●●●●● (Masked for Privacy)</td></tr>
+    <tr><td>System Manufacturer &amp; Model</td><td>${data.system?.manufacturer || 'Not reported'} · ${data.system?.model || 'Not reported'}</td></tr>
+    <tr><td>Mainboard &amp; Chipset</td><td>${data.mainboard?.chipset || 'Not reported'}</td></tr>
+    <tr><td>Firmware &amp; Boot Mode</td><td>${data.bios?.vendor || 'Not reported'} ${data.bios?.version || ''} · ${data.bios?.bootMode || 'Not reported'}</td></tr>
+    <tr><td>Hardware Serial Number</td><td>${customFlags.redactIdentifiers ? '●●●●●●●●●● (Redacted)' : (data.system?.serial || 'Not reported')}</td></tr>
   </table>
 
   <div class="footer">
-    <span>CONFIDENTIAL &amp; PROPRIETARY · GENERATED BY GO-SEEK SYSTEMS</span>
-    <span>Commercial Telemetry Engine · Verified System Diagnostics</span>
+    <span>GENERATED BY GO-SEEK SYSTEMS</span>
+    <span>Privacy-Controlled Telemetry Report</span>
   </div>
 
   <script>
@@ -109,26 +157,23 @@ export default function ReportExportModal({ isOpen, onClose, hardware }) {
   };
 
   const handleExport = () => {
-    if (format === 'pdf') {
-      exportHtmlPrint();
-    } else {
-      exportJson();
-    }
+    if (format === 'pdf') exportHtmlPrint();
+    else exportJson();
   };
 
   return (
-    <div className="report-modal-overlay" onClick={onClose}>
+    <div className="report-modal-overlay" role="dialog" aria-modal="true" aria-label="Export hardware diagnostics report" onClick={onClose}>
       <div className="report-modal-content" onClick={(e) => e.stopPropagation()}>
         <div className="report-modal-header">
           <div className="report-modal-title">
-            <span className="report-icon">📄</span> Export Hardware Diagnostics Report
+            <span className="report-icon">📄</span> Export &amp; Privacy-Controlled Sharing
           </div>
-          <button className="report-close-btn" onClick={onClose}>✕</button>
+          <button type="button" className="report-close-btn" onClick={onClose} aria-label="Close export modal">✕</button>
         </div>
 
         <div className="report-modal-body">
           <p className="report-modal-sub">
-            Generate an executive printable audit report or export full structured raw JSON telemetry.
+            Choose an export format and privacy level before downloading or sharing your device report.
           </p>
 
           <div className="report-format-options">
@@ -136,23 +181,63 @@ export default function ReportExportModal({ isOpen, onClose, hardware }) {
               <div className="format-badge">RECOMMENDED</div>
               <div className="format-title">Printable Executive Report (PDF / HTML)</div>
               <div className="format-desc">
-                Formatted multi-section report with health score (96/100), specs, masked serials, and print styling.
+                Formatted multi-section report with print styling and privacy redaction metadata.
               </div>
             </label>
 
             <label className={`format-card ${format === 'json' ? 'selected' : ''}`} onClick={() => setFormat('json')}>
-              <div className="format-title">Raw Telemetry Data (JSON)</div>
+              <div className="format-title">Structured Telemetry (JSON)</div>
               <div className="format-desc">
-                Machine-readable JSON schema containing every raw hardware register and telemetry point.
+                Machine-readable JSON compatible with Go Seek Snapshot Comparison across devices.
               </div>
             </label>
+          </div>
+
+          <div className="privacy-controls-box">
+            <div className="privacy-controls-head">
+              <strong>Privacy Redaction Preset</strong>
+              <span className="badge-pill">{redactedResult.redactedFields} field(s) redacted</span>
+            </div>
+            <div className="privacy-preset-row">
+              {Object.entries(PRIVACY_PRESETS).map(([key, preset]) => (
+                <button
+                  key={key}
+                  type="button"
+                  className={`pill-btn ${privacyPreset === key ? 'active' : ''}`}
+                  onClick={() => selectPreset(key)}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+            <div className="privacy-flags-grid">
+              <label className="checkbox-inline">
+                <input type="checkbox" checked={customFlags.redactIdentifiers} onChange={() => toggleFlag('redactIdentifiers')} />
+                <span>Redact serials, UUIDs &amp; hostnames</span>
+              </label>
+              <label className="checkbox-inline">
+                <input type="checkbox" checked={customFlags.redactNetwork} onChange={() => toggleFlag('redactNetwork')} />
+                <span>Redact IP &amp; MAC addresses</span>
+              </label>
+              <label className="checkbox-inline">
+                <input type="checkbox" checked={customFlags.redactStorageSerials} onChange={() => toggleFlag('redactStorageSerials')} />
+                <span>Redact disk serial numbers</span>
+              </label>
+              <label className="checkbox-inline">
+                <input type="checkbox" checked={customFlags.redactProcesses} onChange={() => toggleFlag('redactProcesses')} />
+                <span>Omit running processes list</span>
+              </label>
+            </div>
           </div>
         </div>
 
         <div className="report-modal-footer">
-          <button className="report-cancel-btn" onClick={onClose}>Cancel</button>
-          <button className="report-submit-btn" onClick={handleExport}>
-            {format === 'pdf' ? 'Print / Save as PDF' : 'Download JSON'}
+          <button type="button" className="report-cancel-btn" onClick={onClose}>Cancel</button>
+          <button type="button" className="secondary-button" onClick={copyRedactedJson}>
+            {copiedShare ? 'Copied Redacted JSON' : 'Copy Redacted JSON'}
+          </button>
+          <button type="button" className="report-submit-btn" onClick={handleExport}>
+            {format === 'pdf' ? 'Print / Save as PDF' : 'Download Redacted JSON'}
           </button>
         </div>
       </div>

@@ -1,3 +1,7 @@
+/**
+ * Fetches system, mainboard, and BIOS telemetry via Electron IPC, snapshot, or browser fallback.
+ * @returns {Promise<object>} Board telemetry payload with runtime metadata.
+ */
 export async function fetchBoardData() {
   if (window.deviceHardware?.getBoard) {
     try {

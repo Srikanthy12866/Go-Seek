@@ -1,3 +1,7 @@
+/**
+ * Fetches memory capacity, DIMM layout, and VM telemetry via Electron IPC, snapshot, or browser fallback.
+ * @returns {Promise<object>} Memory telemetry payload with runtime metadata.
+ */
 export async function fetchMemoryData() {
   if (window.deviceHardware?.getMemory) {
     try {
