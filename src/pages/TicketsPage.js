@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { DataPanel } from '../components/HardwareUI';
 import { authStore } from '../services/authStore';
+import { getActiveBackendApi } from '../services/serviceUrls';
 import './TicketsPage.css';
 
-const APP_API = process.env.REACT_APP_APP_API || 'https://go-seek-backend.onrender.com/api';
+const APP_API = getActiveBackendApi();
 
 /**
  * Issue ticketing page displaying admin-pinned Top Issues, user-raised tickets, and admin status/highlight management controls.

@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { authStore } from '../services/authStore';
+import { getActiveBackendApi } from '../services/serviceUrls';
 import './TicketModal.css';
 
-const APP_API = process.env.REACT_APP_APP_API || 'https://go-seek-backend.onrender.com/api';
+const APP_API = getActiveBackendApi();
 
 /**
  * Modal form for submitting support/bug tickets with optional attached hardware diagnostics.

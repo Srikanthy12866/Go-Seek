@@ -1,6 +1,7 @@
 // Centralized authentication, multi-role RBAC & per-API assetAccess store with single-flight refresh rotation
+import { getActiveAuthUrl } from './serviceUrls';
 
-const DEFAULT_AUTH_URL = 'https://auth-service-v3f4.onrender.com';
+const DEFAULT_AUTH_URL = getActiveAuthUrl();
 
 export const ADMIN_ASSET_CATALOG = [
   'asset:admin:dashboard',

@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { DataPanel } from '../components/HardwareUI';
 import { authStore } from '../services/authStore';
+import { getActiveBackendApi } from '../services/serviceUrls';
 import './ChatPage.css';
 
-const APP_API = process.env.REACT_APP_APP_API || 'https://go-seek-backend.onrender.com/api';
+const APP_API = getActiveBackendApi();
 
 /**
  * Formats a message timestamp into a localized date-time string.
