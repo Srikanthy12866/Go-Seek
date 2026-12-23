@@ -1,15 +1,14 @@
 /**
  * Centralized DR Gateway URL resolver for Go-Seek (Desktop / Web).
- * All requests route through the single Cloudflare Worker DR Gateway, which handles:
- * - Timeline rotation: Slot A (UTC Days 1–15), Slot B (UTC Days 16–31)
- * - Instant per-service failover on timeout / network error / 502-504
+ * All service URLs are injected strictly via environment variables:
+ *   REACT_APP_GATEWAY_URL  (single Cloudflare Worker DR Gateway endpoint)
+ *   REACT_APP_APP_API      (optional override)
+ *   REACT_APP_AUTH_URL     (optional override)
  *
- * Explicit env vars (REACT_APP_GATEWAY_URL, REACT_APP_APP_API, REACT_APP_AUTH_URL)
- * always take precedence when set.
+ * No backend URLs or slot mappings are hardcoded in source code.
  */
 
-export const DR_GATEWAY_URL =
-  process.env.REACT_APP_GATEWAY_URL || 'https://go-seek-dr-gateway.sonicc12866.workers.dev';
+export const DR_GATEWAY_URL = (process.env.REACT_APP_GATEWAY_URL || '').replace(/\/+$/, '');
 
 export function getActiveSlotKey(date = new Date()) {
   return date.getUTCDate() <= 15 ? 'A' : 'B';
@@ -17,7 +16,7 @@ export function getActiveSlotKey(date = new Date()) {
 
 export function getActiveBackendApi() {
   if (process.env.REACT_APP_APP_API) return process.env.REACT_APP_APP_API;
-  return `${DR_GATEWAY_URL}/api`;
+  return DR_GATEWAY_URL ? `${DR_GATEWAY_URL}/api` : '';
 }
 
 export function getActiveAuthUrl() {
@@ -26,7 +25,9 @@ export function getActiveAuthUrl() {
 }
 
 export async function fetchWithFailover(_serviceKey, path, options = {}) {
-  const base = DR_GATEWAY_URL.replace(/\/+$/, '');
+  if (!DR_GATEWAY_URL) {
+    throw new Error('Missing REACT_APP_GATEWAY_URL environment variable');
+  }
   const cleanPath = path.startsWith('/') ? path : `/${path}`;
-  return fetch(`${base}${cleanPath}`, options);
+  return fetch(`${DR_GATEWAY_URL}${cleanPath}`, options);
 }
